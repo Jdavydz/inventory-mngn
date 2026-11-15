@@ -1,0 +1,125 @@
+Project Overview
+
+Project Title : Custom Pharmacy Inventory, Sales, and Financial Management System
+
+Project Objective
+Develop a secure, scalable, and automated Pharmacy Business Management System that will help me:
+
+Manage all inventory across multiple warehouses and shop outlets.
+Track stock in real time.
+Process retail and wholesale sales.
+Monitor purchases from suppliers.
+Manage customer and supplier ledgers.
+Track cash flow and financial performance.
+Prevent theft and unauthorized stock adjustments.
+Generate reports and business analytics.
+Support multiple users with different access roles.
+
+1.) Business Structure
+
+My pharmacy business consists of:
+ Three Warehouses Locations (3)
+Warehouse A
+Warehouse B
+Warehouse C
+
+Retail/Wholesale Outlets (2)
+Shop 1
+Shop 2
+
+The software must support an unlimited number of additional warehouses and outlets in the future.
+
+2.) Deployment Type
+
+The system should be web-based And can function offline , unless if they to upload the data. and accessible from:
+Desktop computers
+Tablets
+Mobile phones
+
+3.) User Roles and Permissions
+
+Super Admin (Owner) : will have full access to everything.
+Administrator :  will manage users, inventory, and operations.
+Cashier : Billing and payment collection only
+Store Keeper : Will Receive stock and transfer stock from all warehouse
+
+4.) Authentication & Security
+
+The system must include:
+
+User registration and login
+Audit trail for all activities
+Audit trail for all activities
+IP/device login history
+Role-Based Access Control (RBAC) :  meaning each staff member only gets access to the parts of the software needed for their job.
+Daily automatic backups
+
+5.) Multi-Location Inventory Management
+
+Manage stock by location
+Real-time stock quantity per location and on each warehouse
+Reorder alerts
+Expiry date tracking
+Damaged and expired stock management
+
+6.) Product Management : everything about each product like it's name,product generic if possible , brand name , manaufactures stuffs like that.
+
+7.) Wholesale Customer Management : Business/ Name , contact person , address, purchase history for each customer and invoice history, payment term etc .any info that's related to customer info.
+
+8.) Retail/walk in customers : 
+
+9.) Purchase Management : recording of all data related to purchase of goods and services needs to be captured 
+
+10.) Sales Management :
+
+Barcode scanning
+Multiple payment methods options
+Print receipts
+Delivery notes
+
+11.) Stock Transfer Management
+Transfer stock between:
+Warehouse to Warehouse
+Warehouse to Shop
+Shop to Shop
+
+N/B Very important and MUST CAPTURE THIS **** : Create transfer request.
+Approve request.
+Dispatch stock.
+Receive stock.
+Update inventory automatically.
+
+And for this part there MUST be approval for Stock Adjustment like
+Reasons:
+Returned goods
+Damaged
+Expired
+
+Approval should be required for Any adjustments.
+
+12.) Cash Management :
+Cash register
+Cash in/out
+Daily cash reconciliation
+Expenses
+Salaries
+Logistics
+Miscellaneous
+
+13.) Dashboard : 
+Daily/Weekly/Monthly Sales
+Product Profitability
+Sales by User
+Sales by Outlet
+
+14.) This is Optional : Notifications & Alerts
+Low stock alert
+Expiry alert
+Overdue receivable alert
+Purchase approval alert
+
+15.) Performance Requirements
+Support 20+ concurrent users
+100,000+ products
+Millions of transactions
+Response time under 3 seconds no slacking

@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+@theme {
+  /* Crimson red — matches the logo */
+  --color-primary-50: #fff1f2;
+  --color-primary-100: #ffe1e4;
+  --color-primary-200: #ffc9cf;
+  --color-primary-300: #ff9eab;
+  --color-primary-400: #ff6478;
+  --color-primary-500: #e5334c;
+  --color-primary-600: #8b1a28;
+  --color-primary-700: #771523;
+  --color-primary-800: #63121e;
+  --color-primary-900: #52111b;
+
+  /* Override Tailwind's indigo to use the same crimson palette */
+  --color-indigo-50: #fff1f2;
+  --color-indigo-100: #ffe1e4;
+  --color-indigo-200: #ffc9cf;
+  --color-indigo-300: #ff9eab;
+  --color-indigo-400: #ff6478;
+  --color-indigo-500: #e5334c;
+  --color-indigo-600: #8b1a28;
+  --color-indigo-700: #771523;
+  --color-indigo-800: #63121e;
+  --color-indigo-900: #52111b;
+
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: #f8fafc;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-fade-in {
+  animation: fadeIn 0.3s ease-out;
+}
+
+@keyframes slideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(60px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.animate-slide-in-right {
+  animation: slideInRight 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
