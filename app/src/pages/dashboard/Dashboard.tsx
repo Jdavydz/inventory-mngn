@@ -227,7 +227,7 @@ export default function Dashboard() {
       </div>
 
       {/* Alert banners */}
-      {(stats.lowStockCount > 0 || stats.expiringProducts > 0) && (
+      {(stats.lowStockCount > 0 || stats.expiringProducts > 0 || (statsData?.openServiceOrders ?? 0) > 0) && (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {stats.lowStockCount > 0 && (
             <div className="flex items-center gap-3 p-3.5 bg-amber-50 border border-amber-200 rounded-xl">
@@ -293,6 +293,13 @@ export default function Dashboard() {
               </Button>
             </div>
           )}
+          {(statsData?.openServiceOrders ?? 0) > 0 && industry.hasServiceDesk && (
+            <div className="flex items-center gap-3 p-3.5 rounded-xl border border-indigo-200 bg-indigo-50">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-100"><Package size={16} className="text-indigo-600" /></div>
+              <div><p className="text-sm font-semibold text-indigo-800">{statsData?.openServiceOrders} open service tickets</p><p className="text-xs text-indigo-600">Jobs awaiting attention</p></div>
+              <Button size="sm" onClick={() => navigate("/service-orders")} className="ml-auto">View</Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -330,6 +337,17 @@ export default function Dashboard() {
           iconBg="bg-sky-50"
         />
       </div>
+
+      <Card>
+        <div className="mb-4"><h3 className="font-semibold text-slate-900">Stock and margin signals</h3><p className="text-xs text-slate-500">Current inventory exposure and this month’s sales margin.</p></div>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+          <div><p className="text-xs text-slate-500">Inventory at cost</p><p className="mt-1 font-bold">{formatCurrency(statsData?.inventoryValuation ?? 0)}</p></div>
+          <div><p className="text-xs text-slate-500">Reorder suggestions</p><p className="mt-1 font-bold">{statsData?.reorderNeeded ?? 0} lines</p></div>
+          <div><p className="text-xs text-slate-500">Slow moving (90+ days)</p><p className="mt-1 font-bold">{statsData?.slowMovingStock ?? 0} lines</p></div>
+          <div><p className="text-xs text-slate-500">Cost of goods sold</p><p className="mt-1 font-bold">{formatCurrency(statsData?.costOfGoodsSold ?? 0)}</p></div>
+          <div><p className="text-xs text-slate-500">Gross profit margin</p><p className="mt-1 font-bold">{statsData?.grossMarginPercent ?? 0}%</p></div>
+        </div>
+      </Card>
 
       {/* Charts row */}
       <div className="grid lg:grid-cols-3 gap-4">

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\SaleResource;
 use App\Models\CashTransaction;
+use App\Models\ProductVariant;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockItem;
@@ -18,7 +19,7 @@ class SaleController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
-        $query = Sale::with(['customer', 'location', 'soldBy', 'items.product']);
+        $query = Sale::with(['customer', 'location', 'soldBy', 'items.product', 'items.variant']);
         if (! $request->user()->hasFullAccess()) {
             $query->where('location_id', $request->user()->location_id);
         }
@@ -64,6 +65,7 @@ class SaleController extends Controller
             'locationId' => 'required|exists:locations,id',
             'items' => 'required|array|min:1',
             'items.*.productId' => 'required|exists:products,id',
+            'items.*.productVariantId' => 'nullable|exists:product_variants,id',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.unitPrice' => 'required|numeric|min:0',
             'items.*.discount' => 'numeric|min:0',
@@ -102,9 +104,14 @@ class SaleController extends Controller
             ]);
 
             foreach ($data['items'] as $item) {
+                $variantId = $item['productVariantId'] ?? null;
+                if ($variantId && ! ProductVariant::query()->where('id', $variantId)->where('product_id', $item['productId'])->exists()) {
+                    abort(422, 'The selected variant does not belong to this product.');
+                }
                 SaleItem::create([
                     'sale_id' => $sale->id,
                     'product_id' => $item['productId'],
+                    'product_variant_id' => $variantId,
                     'quantity' => $item['quantity'],
                     'unit_price' => $item['unitPrice'],
                     'discount' => $item['discount'] ?? 0,
@@ -113,6 +120,7 @@ class SaleController extends Controller
 
                 // Deduct stock
                 $stock = StockItem::where('product_id', $item['productId'])
+                    ->where('product_variant_id', $variantId)
                     ->where('location_id', $data['locationId'])
                     ->first();
 
@@ -136,7 +144,7 @@ class SaleController extends Controller
                 );
             }
 
-            $sale->load(['customer', 'location', 'soldBy', 'items.product']);
+            $sale->load(['customer', 'location', 'soldBy', 'items.product', 'items.variant']);
             $accountingService->syncSale($sale, $request->user());
 
             return response()->json(new SaleResource($sale), 201);
@@ -145,7 +153,7 @@ class SaleController extends Controller
 
     public function show(Sale $sale): JsonResponse
     {
-        $sale->load(['customer', 'location', 'soldBy', 'items.product']);
+        $sale->load(['customer', 'location', 'soldBy', 'items.product', 'items.variant']);
 
         return response()->json(new SaleResource($sale));
     }

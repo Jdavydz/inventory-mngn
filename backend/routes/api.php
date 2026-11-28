@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\DebitNoteController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\InventoryOperationsController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\JournalEntryController;
 use App\Http\Controllers\Api\LocationController;
@@ -19,6 +20,7 @@ use App\Http\Controllers\Api\PosReturnController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\SaleController;
+use App\Http\Controllers\Api\ServiceOrderController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\SupplierController;
@@ -62,6 +64,23 @@ Route::middleware(['auth:sanctum', 'module.permission'])->group(function () {
 
     // Products
     Route::apiResource('products', ProductController::class);
+    Route::get('/products/{product}/variants', [InventoryOperationsController::class, 'variants']);
+    Route::post('/products/{product}/variants', [InventoryOperationsController::class, 'storeVariant']);
+
+    // Scanning, counts, purchasing suggestions, imports and operations reports
+    Route::get('/inventory/barcode', [InventoryOperationsController::class, 'barcode']);
+    Route::get('/inventory/reorder-suggestions', [InventoryOperationsController::class, 'reorderSuggestions']);
+    Route::get('/inventory/reports', [InventoryOperationsController::class, 'report']);
+    Route::post('/inventory/import', [InventoryOperationsController::class, 'import']);
+    Route::get('/inventory/import-batches', [InventoryOperationsController::class, 'importBatches']);
+    Route::delete('/inventory/import-batches/{batch}', [InventoryOperationsController::class, 'undoImport']);
+    Route::get('/inventory/stock-counts', [InventoryOperationsController::class, 'counts']);
+    Route::post('/inventory/stock-counts', [InventoryOperationsController::class, 'createCount']);
+    Route::patch('/inventory/stock-counts/{stockCount}/items/{item}', [InventoryOperationsController::class, 'recordCount']);
+    Route::post('/inventory/stock-counts/{stockCount}/complete', [InventoryOperationsController::class, 'completeCount']);
+    Route::get('/service-orders', [ServiceOrderController::class, 'index']);
+    Route::post('/service-orders', [ServiceOrderController::class, 'store']);
+    Route::patch('/service-orders/{serviceOrder}', [ServiceOrderController::class, 'update']);
 
     // Stock
     Route::get('/stock', [StockController::class, 'index']);

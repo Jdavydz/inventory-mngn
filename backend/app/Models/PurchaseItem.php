@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class PurchaseItem extends Model
 {
     protected $fillable = [
-        'purchase_id', 'product_id', 'quantity', 'received_quantity',
+        'purchase_id', 'product_id', 'product_variant_id', 'quantity', 'received_quantity',
         'unit_cost', 'total', 'expiry_date', 'batch_number',
     ];
 
@@ -27,6 +27,11 @@ class PurchaseItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
 
     public function debitNoteItems(): HasMany

@@ -88,6 +88,27 @@ class DashboardController extends Controller
         // Pending purchases
         $pendingPurchases = (clone $purchaseQuery)->where('status', 'pending')->count();
 
+        $reorderNeeded = (clone $stockQuery)->leftJoin('products', 'products.id', '=', 'stock_items.product_id')
+            ->leftJoin('product_variants', 'product_variants.id', '=', 'stock_items.product_variant_id')
+            ->whereRaw('stock_items.quantity <= COALESCE(product_variants.reorder_level, products.reorder_level)')
+            ->count('stock_items.id');
+        $slowMovingStock = (clone $stockQuery)->where('quantity', '>', 0)->where('updated_at', '<=', now()->subDays(90))->count();
+        $inventoryValuation = (float) (clone $stockQuery)->join('products', 'products.id', '=', 'stock_items.product_id')
+            ->leftJoin('product_variants', 'product_variants.id', '=', 'stock_items.product_variant_id')
+            ->selectRaw('SUM(stock_items.quantity * COALESCE(product_variants.cost_price, products.unit_cost, products.cost_price)) as valuation')
+            ->value('valuation');
+        $costOfGoodsSold = (float) DB::table('sale_items')->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->join('products', 'products.id', '=', 'sale_items.product_id')
+            ->leftJoin('product_variants', 'product_variants.id', '=', 'sale_items.product_variant_id')
+            ->where('sales.status', 'completed')->whereBetween('sales.created_at', [$thisMonth, now()])
+            ->when($isLocationScoped && $locationId === null, fn ($query) => $query->whereRaw('1 = 0'))
+            ->when($locationId !== null, fn ($query) => $query->where('sales.location_id', $locationId))
+            ->selectRaw('SUM(sale_items.quantity * COALESCE(product_variants.cost_price, products.unit_cost, products.cost_price)) as cost')
+            ->value('cost');
+        $openServiceOrders = DB::table('service_orders')->whereNotIn('status', ['completed', 'cancelled'])
+            ->when($isLocationScoped && $locationId === null, fn ($query) => $query->whereRaw('1 = 0'))
+            ->when($locationId !== null, fn ($query) => $query->where('location_id', $locationId))->count();
+
         // Top products by sales
         $topProducts = DB::table('sale_items')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
@@ -132,6 +153,13 @@ class DashboardController extends Controller
             'monthExpenses' => round($monthExpenses, 2),
             'cashBalance' => round($cashBalance, 2),
             'pendingPurchases' => $pendingPurchases,
+            'reorderNeeded' => $reorderNeeded,
+            'slowMovingStock' => $slowMovingStock,
+            'inventoryValuation' => round($inventoryValuation, 2),
+            'costOfGoodsSold' => round($costOfGoodsSold, 2),
+            'grossProfit' => round($monthRevenue - $costOfGoodsSold, 2),
+            'grossMarginPercent' => $monthRevenue > 0 ? round((($monthRevenue - $costOfGoodsSold) / $monthRevenue) * 100, 1) : 0,
+            'openServiceOrders' => $openServiceOrders,
             'topProducts' => $topProducts,
             'revenueTrend' => $revenueTrend,
             'totalSuppliers' => Supplier::where('is_active', true)->count(),

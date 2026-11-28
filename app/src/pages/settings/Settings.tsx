@@ -44,6 +44,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useAuthStore } from "../../store/authStore";
 import type { Location, LocationType } from "../../types";
 import { INDUSTRY_PROFILES } from "../../utils/industries";
+import { getIndustryProfile } from "../../utils/industries";
 import { useIndustry } from "../../hooks/useIndustry";
 
 const TABS = [
@@ -143,6 +144,7 @@ export default function Settings() {
     invoicePrefix: "INV",
     lowStockThreshold: "10",
   });
+  const configuredIndustry = getIndustryProfile(general.industry);
 
   // Locations — backed by API
   const [locModal, setLocModal] = useState(false);
@@ -495,6 +497,13 @@ export default function Settings() {
                 <p className="mt-1.5 text-xs text-slate-500">
                   This updates your product categories, inventory fields and workspace labels.
                 </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {configuredIndustry.tracksExpiry && <Badge variant="warning">Expiry tracking</Badge>}
+                  {configuredIndustry.tracksSerials && <Badge variant="info">Serial & warranty tracking</Badge>}
+                  {configuredIndustry.supportsVariants && <Badge variant="purple">Product variants</Badge>}
+                  {configuredIndustry.hasServiceDesk && <Badge variant="success">Repair tickets</Badge>}
+                  {configuredIndustry.hasPrescription && <Badge variant="danger">Prescription details</Badge>}
+                </div>
               </div>
               <div className="col-span-full">
                 <Input

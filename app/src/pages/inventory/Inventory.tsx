@@ -384,6 +384,16 @@ export default function Inventory() {
         <span className="text-sm text-slate-600 font-mono">{v as string}</span>
       ),
     },
+    {
+      key: "serialNumber",
+      header: "Serial / Warranty",
+      render: (_: unknown, row: (typeof stockWithProduct)[0]) => (
+        <div className="flex flex-col gap-1">
+          <input aria-label={`Serial number for ${row.product?.name}`} defaultValue={row.serialNumber ?? ""} placeholder="Serial no." className="h-7 w-28 rounded border border-slate-200 px-2 text-xs" onBlur={(event) => { if (event.target.value !== (row.serialNumber ?? "")) void updateStockMut.mutateAsync({ id: row.id, data: { serial_number: event.target.value || null } }); }} />
+          <input aria-label={`Warranty end date for ${row.product?.name}`} type="date" defaultValue={row.warrantyUntil ?? ""} className="h-7 w-32 rounded border border-slate-200 px-2 text-xs" onBlur={(event) => { if (event.target.value !== (row.warrantyUntil ?? "")) void updateStockMut.mutateAsync({ id: row.id, data: { warranty_until: event.target.value || null } }); }} />
+        </div>
+      ),
+    },
     ...(industry.tracksExpiry ? [{
       key: "expiryDate",
       header: "Expiry",

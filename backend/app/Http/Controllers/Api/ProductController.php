@@ -13,7 +13,7 @@ class ProductController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
-        $query = Product::query();
+        $query = Product::query()->with('variants');
 
         if ($request->filled('search')) {
             $search = $request->search;

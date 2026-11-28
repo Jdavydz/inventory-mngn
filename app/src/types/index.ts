@@ -75,6 +75,20 @@ export interface Product {
   description?: string;
   isActive: boolean;
   createdAt: string;
+  variants?: ProductVariant[];
+}
+
+export interface ProductVariant {
+  id: string;
+  productId: string;
+  name: string;
+  sku: string;
+  barcode?: string;
+  attributes?: Record<string, string>;
+  costPrice: number;
+  sellingPrice: number;
+  reorderLevel?: number;
+  isActive: boolean;
 }
 
 export interface StockItem {
@@ -89,6 +103,10 @@ export interface StockItem {
   batchNumber?: string;
   expiryDate?: string;
   updatedAt: string;
+  productVariantId?: string;
+  variant?: ProductVariant;
+  serialNumber?: string;
+  warrantyUntil?: string;
 }
 
 // ── Customer ──────────────────────────────────────────────────────────────────
@@ -643,4 +661,11 @@ export interface DashboardStats {
   newCustomersThisMonth?: number;
   revenueTrend?: Array<{ month: string; revenue: number }>;
   topProducts?: Array<{ name: string; total_revenue: number }>;
+  reorderNeeded?: number;
+  slowMovingStock?: number;
+  inventoryValuation?: number;
+  costOfGoodsSold?: number;
+  grossProfit?: number;
+  grossMarginPercent?: number;
+  openServiceOrders?: number;
 }

@@ -14,6 +14,9 @@ export interface IndustryProfile {
   tracksExpiry: boolean;
   hasPrescription: boolean;
   hasDosageDetails: boolean;
+  hasServiceDesk: boolean;
+  tracksSerials: boolean;
+  supportsVariants: boolean;
 }
 
 export const INDUSTRY_PROFILES: IndustryProfile[] = [
@@ -33,6 +36,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: false,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: false,
+    tracksSerials: false,
+    supportsVariants: false,
   },
   {
     id: "pharmacy",
@@ -50,6 +56,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: true,
     hasPrescription: true,
     hasDosageDetails: true,
+    hasServiceDesk: false,
+    tracksSerials: false,
+    supportsVariants: false,
   },
   {
     id: "supermarket",
@@ -67,6 +76,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: true,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: false,
+    tracksSerials: false,
+    supportsVariants: true,
   },
   {
     id: "grocery",
@@ -84,6 +96,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: true,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: false,
+    tracksSerials: false,
+    supportsVariants: false,
   },
   {
     id: "warehouse",
@@ -101,6 +116,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: false,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: false,
+    tracksSerials: false,
+    supportsVariants: false,
   },
   {
     id: "electronics",
@@ -118,6 +136,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: false,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: true,
+    tracksSerials: true,
+    supportsVariants: true,
   },
   {
     id: "fashion",
@@ -135,6 +156,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: false,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: false,
+    tracksSerials: false,
+    supportsVariants: true,
   },
   {
     id: "hardware",
@@ -152,6 +176,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: false,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: false,
+    tracksSerials: false,
+    supportsVariants: true,
   },
   {
     id: "beauty",
@@ -169,6 +196,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: true,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: false,
+    tracksSerials: false,
+    supportsVariants: false,
   },
   {
     id: "automotive",
@@ -186,6 +216,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: false,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: true,
+    tracksSerials: true,
+    supportsVariants: false,
   },
   {
     id: "food_beverage",
@@ -203,6 +236,9 @@ export const INDUSTRY_PROFILES: IndustryProfile[] = [
     tracksExpiry: true,
     hasPrescription: false,
     hasDosageDetails: false,
+    hasServiceDesk: false,
+    tracksSerials: false,
+    supportsVariants: false,
   },
 ];
 

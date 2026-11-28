@@ -18,7 +18,7 @@ class PurchaseController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
-        $query = Purchase::with(['supplier', 'location', 'items.product']);
+        $query = Purchase::with(['supplier', 'location', 'items.product', 'items.variant']);
         if (! $request->user()->hasFullAccess()) {
             $query->where('location_id', $request->user()->location_id);
         }
@@ -75,6 +75,7 @@ class PurchaseController extends Controller
             'locationId' => 'required|exists:locations,id',
             'items' => 'required|array|min:1',
             'items.*.productId' => 'required|exists:products,id',
+            'items.*.productVariantId' => 'nullable|exists:product_variants,id',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.unitCost' => 'required|numeric|min:0',
             'items.*.expiryDate' => 'nullable|date',
@@ -107,6 +108,7 @@ class PurchaseController extends Controller
                 PurchaseItem::create([
                     'purchase_id' => $purchase->id,
                     'product_id' => $item['productId'],
+                    'product_variant_id' => $item['productVariantId'] ?? null,
                     'quantity' => $item['quantity'],
                     'received_quantity' => 0,
                     'unit_cost' => $item['unitCost'],
@@ -116,7 +118,7 @@ class PurchaseController extends Controller
                 ]);
             }
 
-            $purchase->load(['supplier', 'location', 'items.product']);
+            $purchase->load(['supplier', 'location', 'items.product', 'items.variant']);
 
             return response()->json(new PurchaseResource($purchase), 201);
         });
@@ -124,7 +126,7 @@ class PurchaseController extends Controller
 
     public function show(Purchase $purchase): JsonResponse
     {
-        $purchase->load(['supplier', 'location', 'items.product']);
+        $purchase->load(['supplier', 'location', 'items.product', 'items.variant']);
 
         return response()->json(new PurchaseResource($purchase));
     }
@@ -166,6 +168,7 @@ class PurchaseController extends Controller
                     if ($delta !== 0) {
                         $stock = StockItem::firstOrNew([
                             'product_id' => $item->product_id,
+                            'product_variant_id' => $item->product_variant_id,
                             'location_id' => $purchase->location_id,
                             'batch_number' => $item->batch_number,
                         ]);
@@ -201,6 +204,7 @@ class PurchaseController extends Controller
                     }
 
                     $stock = StockItem::where('product_id', $item->product_id)
+                        ->where('product_variant_id', $item->product_variant_id)
                         ->where('location_id', $purchase->location_id)
                         ->where('batch_number', $item->batch_number)
                         ->first();
@@ -235,7 +239,7 @@ class PurchaseController extends Controller
                     ->delete();
             }
 
-            $purchase->load(['supplier', 'location', 'items.product']);
+            $purchase->load(['supplier', 'location', 'items.product', 'items.variant']);
             $accountingService->syncPurchase($purchase, $request->user());
 
             return response()->json(new PurchaseResource($purchase));

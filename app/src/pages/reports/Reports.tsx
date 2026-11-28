@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Download,
   TrendingUp,
@@ -34,6 +35,7 @@ import {
 import { DateRangePicker } from "../../components/ui/DateRangePicker";
 import { filterByDateRange, getDefaultRange } from "../../utils/dateRange";
 import type { DateRange } from "../../components/ui/DateRangePicker";
+import api from "../../lib/api";
 
 function downloadCSV(filename: string, rows: string[][]): void {
   const escape = (v: string) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -86,6 +88,10 @@ export default function Reports() {
   const { data: purchasesData = [] } = usePurchases();
   const { data: productsData = [] } = useProducts();
   const { data: stockData = [] } = useStock();
+  const { data: inventoryReport } = useQuery({
+    queryKey: ["inventory-report", dateRange.from, dateRange.to],
+    queryFn: () => api.get("/inventory/reports", { params: { from_date: dateRange.from, to_date: dateRange.to } }).then((response) => response.data.data as { stockValuation: number; costOfGoodsSold: number; grossProfit: number; grossMarginPercent: number; deadStock: number; expiryExposure: Array<{ period: string; units: number }> }),
+  });
 
   const filteredSales = filterByDateRange(
     salesData ,
@@ -358,6 +364,17 @@ export default function Reports() {
           </div>
         ))}
       </div>
+
+      <Card>
+        <div className="mb-4"><h3 className="font-semibold text-slate-900">Inventory and margin insights</h3><p className="text-xs text-slate-500">Server-calculated for {dateRange.from} through {dateRange.to}.</p></div>
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <div><p className="text-xs text-slate-500">Stock valuation</p><p className="mt-1 font-bold text-slate-900">{formatCurrency(inventoryReport?.stockValuation ?? 0)}</p></div>
+          <div><p className="text-xs text-slate-500">Cost of goods sold</p><p className="mt-1 font-bold text-slate-900">{formatCurrency(inventoryReport?.costOfGoodsSold ?? 0)}</p></div>
+          <div><p className="text-xs text-slate-500">Gross margin</p><p className="mt-1 font-bold text-slate-900">{inventoryReport?.grossMarginPercent ?? 0}%</p></div>
+          <div><p className="text-xs text-slate-500">Slow moving stock (90+ days)</p><p className="mt-1 font-bold text-slate-900">{inventoryReport?.deadStock ?? 0} stock lines</p></div>
+        </div>
+        {(inventoryReport?.expiryExposure?.length ?? 0) > 0 && <p className="mt-4 text-sm text-amber-700">Expiry exposure: {inventoryReport?.expiryExposure.map((bucket) => `${bucket.period}: ${bucket.units} units`).join(" · ")}</p>}
+      </Card>
 
       <div className="grid lg:grid-cols-3 gap-4">
         <Card className="lg:col-span-2" padding="none">

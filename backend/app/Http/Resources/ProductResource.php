@@ -5,8 +5,10 @@ namespace App\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-class ProductResource extends JsonResource {
-    public function toArray( Request $request ): array {
+class ProductResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
         return [
             'id' => $this->id,
             'name' => $this->name,
@@ -30,6 +32,7 @@ class ProductResource extends JsonResource {
             'description' => $this->description,
             'isActive' => $this->is_active,
             'createdAt' => $this->created_at->toISOString(),
+            'variants' => ProductVariantResource::collection($this->whenLoaded('variants')),
         ];
     }
 }

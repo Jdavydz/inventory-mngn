@@ -44,6 +44,8 @@ class StockController extends Controller
             'reserved_quantity' => 'sometimes|integer|min:0',
             'batch_number' => 'nullable|string|max:100',
             'expiry_date' => 'nullable|date',
+            'serial_number' => 'nullable|string|max:150',
+            'warranty_until' => 'nullable|date',
             'reason' => 'required_with:quantity|string|max:500',
         ]);
 

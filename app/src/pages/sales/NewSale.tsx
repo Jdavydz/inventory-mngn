@@ -24,10 +24,13 @@ import {
 } from "../../hooks/useApi";
 import { useAuthStore } from "../../store/authStore";
 import { useToast } from "../../hooks/useToast";
-import type { Product } from "../../types";
+import api from "../../lib/api";
+import type { Product, ProductVariant } from "../../types";
 
 interface CartItem {
+  key: string;
   productId: string;
+  productVariantId?: string;
   productName: string;
   sku: string;
   price: number;
@@ -44,6 +47,7 @@ export default function NewSale() {
     currentUser?.role !== "super_admin" &&
     currentUser?.role !== "administrator";
   const [search, setSearch] = useState("");
+  const [scanBusy, setScanBusy] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customerId, setCustomerId] = useState("");
   const [locationId, setLocationId] = useState(
@@ -62,46 +66,45 @@ export default function NewSale() {
   const createSaleMut = useCreateSale();
 
   const filteredProducts = (() => {
-    if (!search.trim()) return products.slice(0, 8);
-    return products
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(search.toLowerCase()) ||
-          p.genericName?.toLowerCase().includes(search.toLowerCase()) ||
-          p.sku.toLowerCase().includes(search.toLowerCase()) ||
-          p.barcode?.toLowerCase().includes(search.toLowerCase()),
-      )
-      .slice(0, 12);
+    const query = search.trim().toLowerCase();
+    return products.flatMap((product) => [
+      { product, variant: undefined as ProductVariant | undefined },
+      ...(product.variants ?? []).map((variant) => ({ product, variant })),
+    ]).filter(({ product, variant }) => !query || [product.name, product.genericName, product.sku, product.barcode, variant?.name, variant?.sku, variant?.barcode].some((value) => value?.toLowerCase().includes(query))).slice(0, query ? 12 : 8);
   })();
 
-  const getStockQty = (productId: string) => {
+  const getStockQty = (productId: string, variantId?: string) => {
     return (stockItems )
-      .filter((s) => s.productId === productId)
+      .filter((s) => s.productId === productId && String(s.productVariantId ?? "") === String(variantId ?? "") && String(s.locationId) === String(locationId))
       .reduce((a: number, s) => a + s.availableQuantity, 0);
   };
 
-  const addToCart = (product: Product) => {
-    const maxQty = getStockQty(product.id);
-    const existing = cart.find((c) => c.productId === product.id);
+  const addToCart = (product: Product, variant?: ProductVariant) => {
+    const key = `${product.id}:${variant?.id ?? "base"}`;
+    const maxQty = getStockQty(product.id, variant?.id);
+    const existing = cart.find((c) => c.key === key);
     if (existing) {
       if (existing.qty >= maxQty) return;
       setCart(
         cart.map((c) =>
-          c.productId === product.id ? { ...c, qty: c.qty + 1 } : c,
+          c.key === key ? { ...c, qty: c.qty + 1 } : c,
         ),
       );
     } else {
       const customer = (customers ).find((c) => c.id === customerId);
-      const price =
+      const customerPrice =
         (customer?.type === "wholesale"
           ? product.wholesalePrice
           : product.sellingPrice) ?? product.sellingPrice;
+      const price = variant?.sellingPrice ?? customerPrice;
       setCart([
         ...cart,
         {
+          key,
           productId: product.id,
-          productName: product.name,
-          sku: product.sku,
+          productVariantId: variant?.id,
+          productName: `${product.name}${variant ? ` · ${variant.name}` : ""}`,
+          sku: variant?.sku ?? product.sku,
           price,
           qty: 1,
           maxQty,
@@ -110,14 +113,40 @@ export default function NewSale() {
     }
   };
 
-  const updateQty = (productId: string, qty: number) => {
+  const scanBarcode = async () => {
+    const barcode = search.trim();
+    if (!barcode || !locationId || scanBusy) return;
+    setScanBusy(true);
+    try {
+      const { data } = await api.get("/inventory/barcode", { params: { barcode, location_id: locationId } });
+      const foundProduct = products.find((product) => String(product.id) === String(data.data.product.id));
+      if (!foundProduct) {
+        toast.error("Product found, but it is not in the current product list. Refresh and scan again.");
+        return;
+      }
+      const foundVariant = (foundProduct.variants ?? []).find((variant) => String(variant.id) === String(data.data.variant?.id));
+      const locationStock = (data.data.stock ?? []).filter((stock: { location_id?: string | number; quantity?: number }) => String(stock.location_id) === String(locationId)).reduce((sum: number, stock: { quantity?: number }) => sum + Number(stock.quantity ?? 0), 0);
+      if (locationStock < 1) {
+        toast.error("This item has no available stock at the selected location.");
+        return;
+      }
+      addToCart(foundProduct, foundVariant);
+      setSearch("");
+    } catch {
+      toast.error("No product matches that barcode or SKU at this location.");
+    } finally {
+      setScanBusy(false);
+    }
+  };
+
+  const updateQty = (key: string, qty: number) => {
     if (qty <= 0) {
-      setCart(cart.filter((c) => c.productId !== productId));
+      setCart(cart.filter((c) => c.key !== key));
       return;
     }
     setCart(
       cart.map((c) =>
-        c.productId === productId ? { ...c, qty: Math.min(qty, c.maxQty) } : c,
+        c.key === key ? { ...c, qty: Math.min(qty, c.maxQty) } : c,
       ),
     );
   };
@@ -144,6 +173,7 @@ export default function NewSale() {
         notes: note,
         items: cart.map((c) => ({
           productId: c.productId,
+          productVariantId: c.productVariantId,
           quantity: c.qty,
           unitPrice: c.price,
         })),
@@ -236,18 +266,20 @@ export default function NewSale() {
                 />
                 <input
                   type="text"
-                  placeholder="Search product by name, generic name or SKU..."
+                  placeholder="Scan barcode or search product, SKU, or variant..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void scanBarcode(); } }}
                   autoFocus
                   className="w-full pl-9 pr-3 h-9 rounded-xl bg-slate-50 border border-slate-200 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                 />
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 max-h-[340px] overflow-y-auto">
-              {filteredProducts.map((product) => {
-                const stock = getStockQty(product.id);
-                const inCart = cart.find((c) => c.productId === product.id);
+              {filteredProducts.map(({ product, variant }) => {
+                const stock = getStockQty(product.id, variant?.id);
+                const key = `${product.id}:${variant?.id ?? "base"}`;
+                const inCart = cart.find((c) => c.key === key);
                 const customer = (customers ).find(
                   (c) => c.id === customerId,
                 );
@@ -255,10 +287,11 @@ export default function NewSale() {
                   (customer?.type === "wholesale"
                     ? product.wholesalePrice
                     : product.sellingPrice) ?? product.sellingPrice;
+                const itemPrice = variant?.sellingPrice ?? price;
                 return (
                   <button
-                    key={product.id}
-                    onClick={() => addToCart(product)}
+                    key={key}
+                    onClick={() => addToCart(product, variant)}
                     disabled={stock === 0}
                     className={`relative text-left p-3 rounded-xl border transition-all hover:scale-[1.01] ${
                       stock === 0
@@ -277,14 +310,14 @@ export default function NewSale() {
                       <ShoppingBag size={14} className="text-indigo-600" />
                     </div>
                     <p className="text-xs font-semibold text-slate-900 leading-tight mb-1 line-clamp-2">
-                      {product.name}
+                      {product.name}{variant ? ` · ${variant.name}` : ""}
                     </p>
                     <p className="text-xs text-slate-500 mb-1.5">
                       {product.form}
                     </p>
                     <div className="flex items-center justify-between">
                       <p className="text-sm font-bold text-indigo-600">
-                        {formatCurrency(price)}
+                        {formatCurrency(itemPrice)}
                       </p>
                       <span
                         className={`text-xs ${stock <= 20 ? "text-amber-600" : "text-slate-400"}`}
@@ -331,7 +364,7 @@ export default function NewSale() {
                 <div className="divide-y divide-slate-50">
                   {cart.map((item) => (
                     <div
-                      key={item.productId}
+                      key={item.key}
                       className="flex items-center gap-3 px-4 py-3"
                     >
                       <div className="flex-1 min-w-0">
@@ -346,7 +379,7 @@ export default function NewSale() {
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           onClick={() =>
-                            updateQty(item.productId, item.qty - 1)
+                            updateQty(item.key, item.qty - 1)
                           }
                           className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-red-100 flex items-center justify-center text-slate-600 hover:text-red-600 transition-colors"
                         >
@@ -357,7 +390,7 @@ export default function NewSale() {
                         </span>
                         <button
                           onClick={() =>
-                            updateQty(item.productId, item.qty + 1)
+                            updateQty(item.key, item.qty + 1)
                           }
                           disabled={item.qty >= item.maxQty}
                           className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-indigo-100 flex items-center justify-center text-slate-600 hover:text-indigo-600 transition-colors disabled:opacity-40"
@@ -368,7 +401,7 @@ export default function NewSale() {
                           onClick={() =>
                             setCart(
                               cart.filter(
-                                (c) => c.productId !== item.productId,
+                                (c) => c.key !== item.key,
                               ),
                             )
                           }

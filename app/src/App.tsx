@@ -12,6 +12,8 @@ const ResetPassword = lazy(() => import("./pages/auth/ResetPassword"));
 const AcceptInvitation = lazy(() => import("./pages/auth/AcceptInvitation"));
 const Dashboard = lazy(() => import("./pages/dashboard/Dashboard"));
 const Inventory = lazy(() => import("./pages/inventory/Inventory"));
+const InventoryOperations = lazy(() => import("./pages/inventory/InventoryOperations"));
+const ServiceOrders = lazy(() => import("./pages/service/ServiceOrders"));
 const Sales = lazy(() => import("./pages/sales/Sales"));
 const NewSale = lazy(() => import("./pages/sales/NewSale"));
 const Purchases = lazy(() => import("./pages/purchases/Purchases"));
@@ -67,6 +69,8 @@ export default function App() {
           >
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="inventory" element={<Inventory />} />
+            <Route path="operations" element={<InventoryOperations />} />
+            <Route path="service-orders" element={<ServiceOrders />} />
             <Route path="sales" element={<Sales />} />
             <Route path="sales/new" element={<NewSale />} />
             <Route path="purchases" element={<Purchases />} />

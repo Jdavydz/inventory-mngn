@@ -2,6 +2,8 @@ import { NavLink, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
   Package,
+  ClipboardCheck,
+  Wrench,
   Landmark,
   ShoppingCart,
   Truck,
@@ -31,6 +33,7 @@ const NAV_ITEMS: Array<{
   icon: React.ElementType;
   path: string;
   module?: PermissionModule;
+  industryOnly?: boolean;
 }> = [
   {
     label: "Dashboard",
@@ -44,6 +47,8 @@ const NAV_ITEMS: Array<{
     path: "/inventory",
     module: "inventory",
   },
+  { label: "Stock Operations", icon: ClipboardCheck, path: "/operations", module: "inventory" },
+  { label: "Service & Repairs", icon: Wrench, path: "/service-orders", module: "inventory", industryOnly: true },
   { label: "Sales", icon: ShoppingCart, path: "/sales", module: "sales" },
   { label: "Purchases", icon: Truck, path: "/purchases", module: "purchases" },
   {
@@ -127,7 +132,7 @@ export function Sidebar({
         )}
         <div className="flex flex-col gap-0.5">
           {NAV_ITEMS.filter(
-            (item) => !item.module || canViewModule(item.module),
+          (item) => (!item.module || canViewModule(item.module)) && (!item.industryOnly || industry.hasServiceDesk),
           ).map((item) => {
             const itemLabel = item.path === "/inventory"
               ? industry.inventoryLabel

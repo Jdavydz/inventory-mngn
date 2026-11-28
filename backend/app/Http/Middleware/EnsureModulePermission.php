@@ -20,7 +20,7 @@ class EnsureModulePermission
         }
         $module = match (true) {
             str_starts_with($path, 'api/dashboard') => 'dashboard',
-            str_starts_with($path, 'api/products'), str_starts_with($path, 'api/stock') => 'inventory',
+            str_starts_with($path, 'api/products'), str_starts_with($path, 'api/stock'), str_starts_with($path, 'api/inventory'), str_starts_with($path, 'api/service-orders') => 'inventory',
             str_starts_with($path, 'api/sales') => 'sales',
             str_starts_with($path, 'api/purchases') => 'purchases',
             str_starts_with($path, 'api/transfers') => 'transfers',
