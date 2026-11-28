@@ -16,27 +16,29 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
-class AccountingSettlementFeatureTest extends TestCase {
+class AccountingSettlementFeatureTest extends TestCase
+{
     use RefreshDatabase;
 
-    public function test_customer_receipt_reduces_debtor_balance(): void {
-        $user = User::factory()->create();
-        $location = Location::query()->create( [
+    public function test_customer_receipt_reduces_debtor_balance(): void
+    {
+        $user = User::factory()->create(['role' => 'super_admin', 'is_active' => true]);
+        $location = Location::query()->create([
             'name' => 'Main Branch',
             'type' => 'shop',
             'address' => 'Central',
             'manager' => 'Manager',
             'is_active' => true,
-        ] );
-        $customer = Customer::query()->create( [
+        ]);
+        $customer = Customer::query()->create([
             'type' => 'wholesale',
             'name' => 'Acme Pharmacy',
             'phone' => '12345',
             'balance' => 0,
             'total_purchases' => 0,
             'is_active' => true,
-        ] );
-        $product = Product::query()->create( [
+        ]);
+        $product = Product::query()->create([
             'name' => 'Paracetamol',
             'sku' => 'PARA-001',
             'category' => 'Drugs',
@@ -45,13 +47,13 @@ class AccountingSettlementFeatureTest extends TestCase {
             'selling_price' => 100,
             'reorder_level' => 5,
             'is_active' => true,
-        ] );
+        ]);
 
-        Sanctum::actingAs( $user );
+        Sanctum::actingAs($user);
 
-        app( AccountingService::class )->ensureDefaultAccounts();
+        app(AccountingService::class)->ensureDefaultAccounts();
 
-        $sale = Sale::query()->create( [
+        $sale = Sale::query()->create([
             'invoice_number' => 'INV-TEST',
             'customer_id' => $customer->id,
             'location_id' => $location->id,
@@ -64,47 +66,48 @@ class AccountingSettlementFeatureTest extends TestCase {
             'change' => 0,
             'payment_method' => 'credit',
             'status' => 'completed',
-        ] );
-        SaleItem::query()->create( [
+        ]);
+        SaleItem::query()->create([
             'sale_id' => $sale->id,
             'product_id' => $product->id,
             'quantity' => 1,
             'unit_price' => 100,
             'discount' => 0,
             'total' => 100,
-        ] );
+        ]);
 
-        app( AccountingService::class )->syncSale( $sale->fresh()->load( [ 'items.product' ] ), $user );
+        app(AccountingService::class)->syncSale($sale->fresh()->load(['items.product']), $user);
 
-        $this->postJson( '/api/accounting/customer-receipts', [
+        $this->postJson('/api/accounting/customer-receipts', [
             'customerId' => $customer->id,
             'locationId' => $location->id,
             'receiptDate' => now()->toDateString(),
             'paymentMethod' => 'cash',
             'amount' => 40,
             'reference' => 'RCPT-001',
-        ] )->assertCreated();
+        ])->assertCreated();
 
         $customer->refresh();
-        $this->assertSame( 60.0, ( float ) $customer->balance );
+        $this->assertSame(60.0, (float) $customer->balance);
     }
 
-    public function test_supplier_payment_reduces_creditor_balance(): void {
-        $user = User::factory()->create();
-        $location = Location::query()->create( [
+    public function test_supplier_payment_reduces_creditor_balance(): void
+    {
+        $user = User::factory()->create(['role' => 'super_admin', 'is_active' => true]);
+        $location = Location::query()->create([
             'name' => 'Main Branch',
             'type' => 'shop',
             'address' => 'Central',
             'manager' => 'Manager',
             'is_active' => true,
-        ] );
-        $supplier = Supplier::query()->create( [
+        ]);
+        $supplier = Supplier::query()->create([
             'name' => 'Health Supplier',
             'phone' => '12345',
             'balance' => 0,
             'is_active' => true,
-        ] );
-        $purchase = Purchase::query()->create( [
+        ]);
+        $purchase = Purchase::query()->create([
             'po_number' => 'PO-TEST',
             'supplier_id' => $supplier->id,
             'location_id' => $location->id,
@@ -114,8 +117,8 @@ class AccountingSettlementFeatureTest extends TestCase {
             'amount_paid' => 0,
             'status' => 'received',
             'received_date' => now()->toDateString(),
-        ] );
-        $product = Product::query()->create( [
+        ]);
+        $product = Product::query()->create([
             'name' => 'Vitamin C',
             'sku' => 'VITC-001',
             'category' => 'Supplements',
@@ -124,30 +127,30 @@ class AccountingSettlementFeatureTest extends TestCase {
             'selling_price' => 70,
             'reorder_level' => 5,
             'is_active' => true,
-        ] );
-        PurchaseItem::query()->create( [
+        ]);
+        PurchaseItem::query()->create([
             'purchase_id' => $purchase->id,
             'product_id' => $product->id,
             'quantity' => 2,
             'received_quantity' => 2,
             'unit_cost' => 50,
             'total' => 100,
-        ] );
+        ]);
 
-        Sanctum::actingAs( $user );
+        Sanctum::actingAs($user);
 
-        app( AccountingService::class )->syncPurchase( $purchase->fresh(), $user );
+        app(AccountingService::class)->syncPurchase($purchase->fresh(), $user);
 
-        $this->postJson( '/api/accounting/supplier-payments', [
+        $this->postJson('/api/accounting/supplier-payments', [
             'supplierId' => $supplier->id,
             'locationId' => $location->id,
             'paymentDate' => now()->toDateString(),
             'paymentMethod' => 'cash',
             'amount' => 25,
             'reference' => 'PAY-001',
-        ] )->assertCreated();
+        ])->assertCreated();
 
         $supplier->refresh();
-        $this->assertSame( 75.0, ( float ) $supplier->balance );
+        $this->assertSame(75.0, (float) $supplier->balance);
     }
 }

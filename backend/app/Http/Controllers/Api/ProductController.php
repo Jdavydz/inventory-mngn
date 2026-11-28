@@ -19,8 +19,8 @@ class ProductController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('sku', 'like', "%{$search}%")
-                  ->orWhere('generic_name', 'like', "%{$search}%");
+                    ->orWhere('sku', 'like', "%{$search}%")
+                    ->orWhere('generic_name', 'like', "%{$search}%");
             });
         }
 
@@ -32,7 +32,7 @@ class ProductController extends Controller
             $query->where('is_active', filter_var($request->active, FILTER_VALIDATE_BOOLEAN));
         }
 
-        return ProductResource::collection($query->orderBy('name')->get());
+        return $this->resourceCollection($request, $query->orderBy('name'), ProductResource::class);
     }
 
     public function store(Request $request): JsonResponse

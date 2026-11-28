@@ -1,3 +1,4 @@
+import { getApiErrorDetails } from "../../utils/apiErrors";
 import { useState } from "react";
 import {
   Plus,
@@ -21,9 +22,10 @@ import { Input } from "../../components/ui/Input";
 import { Combobox } from "../../components/ui/Combobox";
 import { Drawer } from "../../components/ui/Drawer";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { Pagination } from "../../components/ui/Table";
 import { getInitials, downloadCSV } from "../../utils/helpers";
 import {
-  useUsers,
+  usePagedApiList,
   useCreateUser,
   useUpdateUser,
   useDeleteUser,
@@ -99,15 +101,20 @@ export default function Users() {
   const { data: pendingInvites = [] } = usePendingInvitations();
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const pageSize = 12;
 
   const debouncedSearch = useDebounce(search, 400);
 
-  const apiParams: Record<string, any> = {
+  const apiParams: Record<string, unknown> = {
     ...(debouncedSearch && { search: debouncedSearch }),
     ...(roleFilter !== "all" && { role: roleFilter }),
+    page,
+    per_page: pageSize,
   };
 
-  const { data: users = [], isLoading } = useUsers(apiParams);
+  const { data: usersPage, isLoading } = usePagedApiList<User>("/users", "users-page", apiParams);
+  const users = usersPage?.items ?? [];
   const [showModal, setShowModal] = useState(false);
   const [editItem, setEditItem] = useState<User | null>(null);
   const [detailItem, setDetailItem] = useState<User | null>(null);
@@ -134,7 +141,7 @@ export default function Users() {
       </div>
     );
 
-  const filtered = users as User[];
+  const filtered = users;
 
   function handleExport() {
     downloadCSV(
@@ -235,10 +242,11 @@ export default function Users() {
         role: inviteForm.role,
       });
       setInviteResult({ url: data.invite_url, email: data.email });
-    } catch (err: any) {
+    } catch (err) {
+      const errorDetails = getApiErrorDetails(err);
       const msg =
-        err.response?.data?.message ??
-        Object.values(err.response?.data?.errors ?? {})[0] ??
+        errorDetails.message ??
+        Object.values(errorDetails.errors ?? {})[0]?.[0] ??
         "Failed to create invitation";
       setInviteError(Array.isArray(msg) ? msg[0] : msg);
     }
@@ -307,7 +315,7 @@ export default function Users() {
             className="bg-white rounded-xl border border-slate-100 p-4 shadow-sm"
           >
             <p className="text-lg font-bold text-slate-900">
-              {users.filter((u: any) => u.role === r).length}
+              {usersPage?.summary[r] ?? 0}
             </p>
             <p className="text-xs text-slate-500 capitalize">
               {r.replace("_", " ")}
@@ -326,20 +334,22 @@ export default function Users() {
             type="text"
             placeholder="Search users..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="w-full pl-9 pr-3 h-9 rounded-xl bg-white border border-slate-200 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
           />
         </div>
         {["all", ...ROLES].map((r) => (
           <button
             key={r}
-            onClick={() => setRoleFilter(r)}
+            onClick={() => { setRoleFilter(r); setPage(1); }}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${roleFilter === r ? "bg-indigo-600 text-white" : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"}`}
           >
             {r === "all" ? "All" : r.replace("_", " ")}
           </button>
         ))}
       </div>
+
+      <Pagination page={page} pageSize={pageSize} total={usersPage?.total ?? 0} onChange={setPage} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map((u) => (
@@ -570,7 +580,7 @@ export default function Users() {
                 label="Assigned Location *"
                 value={form.locationId}
                 onChange={(v) => setForm({ ...form, locationId: v })}
-                options={(locationsList as any[]).map((loc: any) => ({
+                options={(locationsList ).map((loc) => ({
                   value: String(loc.id),
                   label: `${loc.name} (${loc.type})`,
                 }))}
@@ -822,9 +832,9 @@ export default function Users() {
           </p>
         ) : (
           <div className="flex flex-col gap-2">
-            {(pendingInvites as any[]).map((inv: any) => (
+            {(pendingInvites ).map((inv) => (
               <div
-                key={inv.token}
+                key={inv.id}
                 className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl"
               >
                 <div className="flex-1 min-w-0">

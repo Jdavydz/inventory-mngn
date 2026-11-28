@@ -1,9 +1,58 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "../lib/api";
 import { useAuthStore } from "../store/authStore";
+import type {
+  AccountingOverview,
+  Account,
+  CashTransaction,
+  CreditNote,
+  Customer,
+  DashboardStats,
+  DebitNote,
+  Expense,
+  Location,
+  Product,
+  Purchase,
+  Sale,
+  StockItem,
+  StockTransfer,
+  Supplier,
+  User,
+} from "../types";
+
+type MutationPayload = object;
+type EntityUpdate = object;
+
+export function usePagedApiList<T>(endpoint: string, key: string, params: Record<string, unknown>, locationScoped = false) {
+  const scope = useLocationScope();
+  const merged = { ...(locationScoped ? scope : {}), ...params };
+  return useQuery({
+    queryKey: [key, merged],
+    queryFn: () => api.get<{ data: T[]; meta?: { total?: number; summary?: Record<string, number> } }>(endpoint, { params: merged })
+      .then((response) => ({
+        items: response.data.data,
+        total: response.data.meta?.total ?? response.data.data.length,
+        summary: response.data.meta?.summary ?? {},
+      })),
+    placeholderData: (previous) => previous,
+  });
+}
+
+function splitEntityUpdate(
+  payload: EntityUpdate,
+): { id: string | number; data: Record<string, unknown> } {
+  const record = payload as Record<string, unknown>;
+  const id = record.id;
+  if (typeof id !== "string" && typeof id !== "number") {
+    throw new Error("An entity ID is required for this update.");
+  }
+  const { id: ignoredId, ...data } = record;
+  void ignoredId;
+  return { id, data };
+}
 
 /** Returns location_id param if the current user is scoped to a location */
-function useLocationScope(): Record<string, any> {
+function useLocationScope(): Record<string, unknown> {
   const user = useAuthStore((s) => s.user);
   if (!user || user.role === "super_admin" || user.role === "administrator")
     return {};
@@ -15,7 +64,7 @@ function useLocationScope(): Record<string, any> {
 export function useDashboardStats() {
   return useQuery({
     queryKey: ["dashboard"],
-    queryFn: () => api.get("/dashboard/stats").then((r) => r.data),
+    queryFn: () => api.get<DashboardStats>("/dashboard/stats").then((r) => r.data),
   });
 }
 
@@ -23,14 +72,14 @@ export function useDashboardStats() {
 export function useLocations() {
   return useQuery({
     queryKey: ["locations"],
-    queryFn: () => api.get("/locations").then((r) => r.data.data),
+    queryFn: () => api.get<{ data: Location[] }>("/locations").then((r) => r.data.data),
   });
 }
 
 export function useCreateLocation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/locations", data).then((r) => r.data.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["locations"] }),
   });
@@ -39,8 +88,10 @@ export function useCreateLocation() {
 export function useUpdateLocation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.put(`/locations/${id}`, data).then((r) => r.data.data),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.put(`/locations/${id}`, data).then((r) => r.data.data);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["locations"] }),
   });
 }
@@ -54,18 +105,18 @@ export function useDeleteLocation() {
 }
 
 // ── Products ─────────────────────────────────────────────
-export function useProducts(params?: Record<string, any>) {
+export function useProducts(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["products", params],
-    queryFn: () => api.get("/products", { params }).then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+    queryFn: () => api.get<{ data: Product[] }>("/products", { params }).then((r) => r.data.data),
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateProduct() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/products", data).then((r) => r.data.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["products"] }),
   });
@@ -74,8 +125,10 @@ export function useCreateProduct() {
 export function useUpdateProduct() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.put(`/products/${id}`, data).then((r) => r.data.data),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.put(`/products/${id}`, data).then((r) => r.data.data);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["products"] }),
   });
 }
@@ -89,41 +142,66 @@ export function useDeleteProduct() {
 }
 
 // ── Stock ────────────────────────────────────────────────
-export function useStock(params?: Record<string, any>) {
+export function useStock(params?: Record<string, unknown>) {
   const scope = useLocationScope();
   const merged = { ...scope, ...params };
   return useQuery({
     queryKey: ["stock", merged],
     queryFn: () =>
-      api.get("/stock", { params: merged }).then((r) => r.data.data),
+      api.get<{ data: StockItem[] }>("/stock", { params: merged }).then((r) => r.data.data),
+  });
+}
+
+export function useStockAdjustments() {
+  return useQuery({
+    queryKey: ["stock-adjustments"],
+    queryFn: () =>
+      api
+        .get<{
+          id: number;
+          productId: number;
+          productName: string;
+          locationId: number;
+          locationName: string;
+          quantityBefore: number;
+          quantityAfter: number;
+          quantityDelta: number;
+          reason: string;
+          date: string;
+          adjustedBy: string;
+        }[]>("/stock-adjustments")
+        .then((r) => r.data),
   });
 }
 
 export function useUpdateStock() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.put(`/stock/${id}`, data).then((r) => r.data.data),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.put(`/stock/${id}`, data).then((r) => r.data.data);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["stock"] });
+      qc.invalidateQueries({ queryKey: ["stock-adjustments"] });
       qc.invalidateQueries({ queryKey: ["products"] });
     },
   });
 }
 
 // ── Customers ────────────────────────────────────────────
-export function useCustomers(params?: Record<string, any>) {
+export function useCustomers(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["customers", params],
-    queryFn: () => api.get("/customers", { params }).then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+    queryFn: () => api.get<{ data: Customer[] }>("/customers", { params }).then((r) => r.data.data),
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateCustomer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/customers", data).then((r) => r.data.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["customers"] }),
   });
@@ -132,8 +210,10 @@ export function useCreateCustomer() {
 export function useUpdateCustomer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.put(`/customers/${id}`, data).then((r) => r.data.data),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.put(`/customers/${id}`, data).then((r) => r.data.data);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["customers"] }),
   });
 }
@@ -147,18 +227,18 @@ export function useDeleteCustomer() {
 }
 
 // ── Suppliers ────────────────────────────────────────────
-export function useSuppliers(params?: Record<string, any>) {
+export function useSuppliers(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["suppliers", params],
-    queryFn: () => api.get("/suppliers", { params }).then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+    queryFn: () => api.get<{ data: Supplier[] }>("/suppliers", { params }).then((r) => r.data.data),
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateSupplier() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/suppliers", data).then((r) => r.data.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["suppliers"] }),
   });
@@ -167,8 +247,10 @@ export function useCreateSupplier() {
 export function useUpdateSupplier() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.put(`/suppliers/${id}`, data).then((r) => r.data.data),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.put(`/suppliers/${id}`, data).then((r) => r.data.data);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["suppliers"] }),
   });
 }
@@ -182,23 +264,39 @@ export function useDeleteSupplier() {
 }
 
 // ── Sales ────────────────────────────────────────────────
-export function useSales(params?: Record<string, any>) {
+export function useSales(params?: Record<string, unknown>) {
   const scope = useLocationScope();
   const merged = { ...scope, ...params };
   return useQuery({
     queryKey: ["sales", merged],
     queryFn: () =>
-      api.get("/sales", { params: merged }).then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+      api.get<{ data: Sale[] }>("/sales", { params: merged }).then((r) => r.data.data),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function usePagedSales(params: Record<string, unknown>) {
+  const scope = useLocationScope();
+  const merged = { ...scope, ...params };
+  return useQuery({
+    queryKey: ["sales-page", merged],
+    queryFn: () => api.get<{ data: Sale[]; meta: { total: number; summary: { totalRevenue: number; completedCount: number } } }>("/sales", { params: merged })
+      .then((response) => ({
+        items: response.data.data,
+        total: response.data.meta.total,
+        summary: response.data.meta.summary,
+      })),
+    placeholderData: (previous) => previous,
   });
 }
 
 export function useCreateSale() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) => api.post("/sales", data).then((r) => r.data),
+    mutationFn: (data: MutationPayload) => api.post("/sales", data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["sales"] });
+      qc.invalidateQueries({ queryKey: ["sales-page"] });
       qc.invalidateQueries({ queryKey: ["stock"] });
       qc.invalidateQueries({ queryKey: ["cash"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
@@ -211,7 +309,7 @@ export function useUpdateSaleStatus() {
   return useMutation({
     mutationFn: ({ id, status }: { id: string | number; status: string }) =>
       api.patch(`/sales/${id}/status`, { status }).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["sales"] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["sales"] }); qc.invalidateQueries({ queryKey: ["sales-page"] }); },
   });
 }
 
@@ -221,6 +319,7 @@ export function useDeleteSale() {
     mutationFn: (id: string | number) => api.delete(`/sales/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["sales"] });
+      qc.invalidateQueries({ queryKey: ["sales-page"] });
       qc.invalidateQueries({ queryKey: ["stock"] });
       qc.invalidateQueries({ queryKey: ["cash"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
@@ -228,33 +327,53 @@ export function useDeleteSale() {
   });
 }
 
+export function useCreatePosReturn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ saleId, data }: { saleId: string | number; data: MutationPayload }) =>
+      api.post(`/sales/${saleId}/returns`, data).then((response) => response.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["sales"] });
+      qc.invalidateQueries({ queryKey: ["sales-page"] });
+      qc.invalidateQueries({ queryKey: ["stock"] });
+      qc.invalidateQueries({ queryKey: ["cash"] });
+      qc.invalidateQueries({ queryKey: ["credit-notes"] });
+      qc.invalidateQueries({ queryKey: ["accounting-overview"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
 // ── Purchases ────────────────────────────────────────────
-export function usePurchases(params?: Record<string, any>) {
+export function usePurchases(params?: Record<string, unknown>) {
   const scope = useLocationScope();
   const merged = { ...scope, ...params };
   return useQuery({
     queryKey: ["purchases", merged],
     queryFn: () =>
-      api.get("/purchases", { params: merged }).then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+      api.get<{ data: Purchase[] }>("/purchases", { params: merged }).then((r) => r.data.data),
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreatePurchase() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) => api.post("/purchases", data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["purchases"] }),
+    mutationFn: (data: MutationPayload) => api.post("/purchases", data).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["purchases"] }); qc.invalidateQueries({ queryKey: ["purchases-page"] }); },
   });
 }
 
 export function useUpdatePurchase() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.patch(`/purchases/${id}`, data).then((r) => r.data),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.patch(`/purchases/${id}`, data).then((r) => r.data);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["purchases-page"] });
       qc.invalidateQueries({ queryKey: ["stock"] });
     },
   });
@@ -266,25 +385,26 @@ export function useDeletePurchase() {
     mutationFn: (id: string | number) => api.delete(`/purchases/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["purchases-page"] });
       qc.invalidateQueries({ queryKey: ["stock"] });
     },
   });
 }
 
 // ── Transfers ────────────────────────────────────────────
-export function useTransfers(params?: Record<string, any>) {
+export function useTransfers(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["transfers", params],
-    queryFn: () => api.get("/transfers", { params }).then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+    queryFn: () => api.get<{ data: StockTransfer[] }>("/transfers", { params }).then((r) => r.data.data),
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateTransfer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) => api.post("/transfers", data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["transfers"] }),
+    mutationFn: (data: MutationPayload) => api.post("/transfers", data).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["transfers"] }); qc.invalidateQueries({ queryKey: ["transfers-page"] }); },
   });
 }
 
@@ -295,6 +415,7 @@ export function useUpdateTransferStatus() {
       api.patch(`/transfers/${id}/status`, { status }).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["transfers"] });
+      qc.invalidateQueries({ queryKey: ["transfers-page"] });
       qc.invalidateQueries({ queryKey: ["stock"] });
     },
   });
@@ -306,6 +427,7 @@ export function useDeleteTransfer() {
     mutationFn: (id: string | number) => api.delete(`/transfers/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["transfers"] });
+      qc.invalidateQueries({ queryKey: ["transfers-page"] });
       qc.invalidateQueries({ queryKey: ["stock"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
@@ -313,24 +435,26 @@ export function useDeleteTransfer() {
 }
 
 // ── Expenses ─────────────────────────────────────────────
-export function useExpenses(params?: Record<string, any>) {
+export function useExpenses(params?: Record<string, unknown>) {
   const scope = useLocationScope();
   const merged = { ...scope, ...params };
   return useQuery({
     queryKey: ["expenses", merged],
     queryFn: () =>
-      api.get("/expenses", { params: merged }).then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+      api.get<{ data: Expense[] }>("/expenses", { params: merged }).then((r) => r.data.data),
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateExpense() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) => api.post("/expenses", data).then((r) => r.data),
+    mutationFn: (data: MutationPayload) => api.post("/expenses", data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["expenses"] });
+      qc.invalidateQueries({ queryKey: ["expenses-page"] });
       qc.invalidateQueries({ queryKey: ["cash"] });
+      qc.invalidateQueries({ queryKey: ["cash-page"] });
     },
   });
 }
@@ -338,9 +462,16 @@ export function useCreateExpense() {
 export function useUpdateExpense() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.put(`/expenses/${id}`, data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["expenses"] }),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.put(`/expenses/${id}`, data).then((r) => r.data);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["expenses"] });
+      qc.invalidateQueries({ queryKey: ["expenses-page"] });
+      qc.invalidateQueries({ queryKey: ["cash"] });
+      qc.invalidateQueries({ queryKey: ["cash-page"] });
+    },
   });
 }
 
@@ -350,24 +481,26 @@ export function useDeleteExpense() {
     mutationFn: (id: string | number) => api.delete(`/expenses/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["expenses"] });
+      qc.invalidateQueries({ queryKey: ["expenses-page"] });
       qc.invalidateQueries({ queryKey: ["cash"] });
+      qc.invalidateQueries({ queryKey: ["cash-page"] });
     },
   });
 }
 
 // ── Cash ─────────────────────────────────────────────────
-export function useCashTransactions(params?: Record<string, any>) {
+export function useCashTransactions(params?: Record<string, unknown>) {
   const scope = useLocationScope();
   const merged = { ...scope, ...params };
   return useQuery({
     queryKey: ["cash", merged],
     queryFn: () =>
-      api.get("/cash", { params: merged }).then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+      api.get<{ data: CashTransaction[] }>("/cash", { params: merged }).then((r) => r.data.data),
+    placeholderData: (prev) => prev,
   });
 }
 
-export function useCashSummary(params?: Record<string, any>) {
+export function useCashSummary(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["cash-summary", params],
     queryFn: () => api.get("/cash/summary", { params }).then((r) => r.data),
@@ -377,9 +510,10 @@ export function useCashSummary(params?: Record<string, any>) {
 export function useCreateCashTransaction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) => api.post("/cash", data).then((r) => r.data),
+    mutationFn: (data: MutationPayload) => api.post("/cash", data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["cash"] });
+      qc.invalidateQueries({ queryKey: ["cash-page"] });
       qc.invalidateQueries({ queryKey: ["cash-summary"] });
     },
   });
@@ -389,14 +523,14 @@ export function useCreateCashTransaction() {
 export function useAccounts() {
   return useQuery({
     queryKey: ["accounts"],
-    queryFn: () => api.get("/accounting/accounts").then((r) => r.data.data),
+    queryFn: () => api.get<{ data: Account[] }>("/accounting/accounts").then((r) => r.data.data),
   });
 }
 
 export function useCreateAccount() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/accounting/accounts", data).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["accounts"] }),
   });
@@ -405,27 +539,29 @@ export function useCreateAccount() {
 export function useUpdateAccount() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.put(`/accounting/accounts/${id}`, data).then((r) => r.data),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.put(`/accounting/accounts/${id}`, data).then((r) => r.data);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["accounts"] }),
   });
 }
 
-export function useJournalEntries(params?: Record<string, any>) {
+export function useJournalEntries(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["journal-entries", params],
     queryFn: () =>
       api
         .get("/accounting/journal-entries", { params })
         .then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateJournalEntry() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/accounting/journal-entries", data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["journal-entries"] });
@@ -437,8 +573,10 @@ export function useCreateJournalEntry() {
 export function useUpdateJournalEntry() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.put(`/accounting/journal-entries/${id}`, data).then((r) => r.data),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.put(`/accounting/journal-entries/${id}`, data).then((r) => r.data);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["journal-entries"] });
       qc.invalidateQueries({ queryKey: ["accounting-overview"] });
@@ -446,30 +584,30 @@ export function useUpdateJournalEntry() {
   });
 }
 
-export function useAccountingOverview(params?: Record<string, any>) {
+export function useAccountingOverview(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["accounting-overview", params],
     queryFn: () =>
-      api.get("/accounting/reports/overview", { params }).then((r) => r.data),
-    placeholderData: (prev: any) => prev,
+      api.get<AccountingOverview>("/accounting/reports/overview", { params }).then((r) => r.data),
+    placeholderData: (prev) => prev,
   });
 }
 
-export function useCustomerReceipts(params?: Record<string, any>) {
+export function useCustomerReceipts(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["customer-receipts", params],
     queryFn: () =>
       api
-        .get("/accounting/customer-receipts", { params })
+        .get<{ data: import("../types").CustomerReceipt[] }>("/accounting/customer-receipts", { params })
         .then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateCustomerReceipt() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/accounting/customer-receipts", data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["customer-receipts"] });
@@ -500,21 +638,21 @@ export function useDeleteCustomerReceipt() {
   });
 }
 
-export function useSupplierPayments(params?: Record<string, any>) {
+export function useSupplierPayments(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["supplier-payments", params],
     queryFn: () =>
       api
-        .get("/accounting/supplier-payments", { params })
+        .get<{ data: import("../types").SupplierPayment[] }>("/accounting/supplier-payments", { params })
         .then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateSupplierPayment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/accounting/supplier-payments", data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["supplier-payments"] });
@@ -546,18 +684,18 @@ export function useDeleteSupplierPayment() {
 }
 
 // ── Users ────────────────────────────────────────────────
-export function useUsers(params?: Record<string, any>) {
+export function useUsers(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["users", params],
-    queryFn: () => api.get("/users", { params }).then((r) => r.data.data),
-    placeholderData: (prev: any) => prev,
+    queryFn: () => api.get<{ data: User[] }>("/users", { params }).then((r) => r.data.data),
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/users", data).then((r) => r.data.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
   });
@@ -566,8 +704,10 @@ export function useCreateUser() {
 export function useUpdateUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: any) =>
-      api.put(`/users/${id}`, data).then((r) => r.data.data),
+    mutationFn: (payload: EntityUpdate) => {
+      const { id, data } = splitEntityUpdate(payload);
+      return api.put(`/users/${id}`, data).then((r) => r.data.data);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
   });
 }
@@ -584,7 +724,19 @@ export function useDeleteUser() {
 export function usePendingInvitations() {
   return useQuery({
     queryKey: ["invitations"],
-    queryFn: () => api.get("/invitations").then((r) => r.data),
+    queryFn: () =>
+      api
+        .get<
+          Array<{
+            id: string;
+            email: string;
+            name?: string;
+            role: string;
+            expires_at: string;
+            invite_url: string;
+          }>
+        >("/invitations")
+        .then((r) => r.data),
   });
 }
 
@@ -683,7 +835,18 @@ export function useAcceptInvitation() {
 export function useAccountingPeriods() {
   return useQuery({
     queryKey: ["accounting-periods"],
-    queryFn: () => api.get("/accounting/periods").then((r) => r.data),
+    queryFn: () =>
+      api.get<Array<Record<string, unknown>>>('/accounting/periods').then((r) =>
+        r.data.map((period) => ({
+          id: String(period.id),
+          name: String(period.name),
+          startDate: String(period.start_date),
+          endDate: String(period.end_date),
+          status: period.status as import('../types').PeriodStatus,
+          closedAt: period.closed_at ? String(period.closed_at) : undefined,
+          lockedAt: period.locked_at ? String(period.locked_at) : undefined,
+        } satisfies import('../types').AccountingPeriod)),
+      ),
   });
 }
 
@@ -711,7 +874,7 @@ export function useCreateMonthlyPeriods() {
 export function useClosePeriod() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) =>
+    mutationFn: (id: string | number) =>
       api.patch(`/accounting/periods/${id}/close`).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["accounting-periods"] }),
   });
@@ -720,7 +883,7 @@ export function useClosePeriod() {
 export function useReopenPeriod() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) =>
+    mutationFn: (id: string | number) =>
       api.patch(`/accounting/periods/${id}/reopen`).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["accounting-periods"] }),
   });
@@ -729,7 +892,7 @@ export function useReopenPeriod() {
 export function useLockPeriod() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) =>
+    mutationFn: (id: string | number) =>
       api.patch(`/accounting/periods/${id}/lock`).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["accounting-periods"] }),
   });
@@ -738,7 +901,7 @@ export function useLockPeriod() {
 export function useUnlockPeriod() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) =>
+    mutationFn: (id: string | number) =>
       api.patch(`/accounting/periods/${id}/unlock`).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["accounting-periods"] }),
   });
@@ -768,7 +931,7 @@ export function useApprovalHistory(documentType?: string) {
 export function useApproveDocument() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) =>
+    mutationFn: (id: string | number) =>
       api.patch(`/approvals/${id}/approve`).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["approvals-pending"] });
@@ -797,18 +960,19 @@ export function useRejectDocument() {
 }
 
 // ── Credit Notes ─────────────────────────────────────────
-export function useCreditNotes(params?: Record<string, any>) {
+export function useCreditNotes(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["credit-notes", params],
-    queryFn: () => api.get("/credit-notes", { params }).then((r) => r.data),
-    placeholderData: (prev: any) => prev,
+    queryFn: () => api.get<{ data: CreditNote[]; meta?: { total: number } }>("/credit-notes", { params })
+      .then((r) => ({ items: r.data.data, total: r.data.meta?.total ?? r.data.data.length })),
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateCreditNote() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/credit-notes", data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["credit-notes"] });
@@ -860,18 +1024,19 @@ export function useDeleteCreditNote() {
 }
 
 // ── Debit Notes ──────────────────────────────────────────
-export function useDebitNotes(params?: Record<string, any>) {
+export function useDebitNotes(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ["debit-notes", params],
-    queryFn: () => api.get("/debit-notes", { params }).then((r) => r.data),
-    placeholderData: (prev: any) => prev,
+    queryFn: () => api.get<{ data: DebitNote[]; meta?: { total: number } }>("/debit-notes", { params })
+      .then((r) => ({ items: r.data.data, total: r.data.meta?.total ?? r.data.data.length })),
+    placeholderData: (prev) => prev,
   });
 }
 
 export function useCreateDebitNote() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) =>
+    mutationFn: (data: MutationPayload) =>
       api.post("/debit-notes", data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["debit-notes"] });

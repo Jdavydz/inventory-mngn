@@ -23,7 +23,6 @@ export default function VerifyEmail() {
   // Auto-verify when the page loads with a token in the URL
   useEffect(() => {
     if (!token) return;
-    setStage("verifying");
     api
       .post("/auth/verify-email", { token })
       .then(({ data }) => {
@@ -55,12 +54,12 @@ export default function VerifyEmail() {
     <div className="min-h-screen bg-linear-to-br from-slate-50 via-indigo-50/30 to-slate-50 flex flex-col items-center justify-center p-4">
       {/* Logo */}
       <div className="flex justify-center mb-8">
-        <img src={logo} alt="Jupiter POS" className="h-12" />
+        <img src={logo} alt="" className="h-12" />
       </div>
 
       <div className="bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-8 w-full max-w-md">
         {/* ── Verifying ── */}
-        {stage === "verifying" && (
+        {(stage === "verifying" || (token && stage === "waiting")) && (
           <div className="text-center py-4 space-y-4">
             <Loader2
               size={40}

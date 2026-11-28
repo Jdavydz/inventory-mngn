@@ -19,7 +19,7 @@ class SupplierController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%");
+                    ->orWhere('phone', 'like', "%{$search}%");
             });
         }
 
@@ -31,7 +31,19 @@ class SupplierController extends Controller
             $query->whereDate('created_at', '<=', $request->to_date);
         }
 
-        return SupplierResource::collection($query->orderBy('name')->get());
+        $query->orderBy('name');
+        if ($request->filled('per_page')) {
+            $summary = [
+                'activeCount' => (clone $query)->where('is_active', true)->count(),
+                'topRatedCount' => (clone $query)->where('rating', '>=', 5)->count(),
+                'averageRating' => round((float) (clone $query)->avg('rating'), 1),
+            ];
+
+            return SupplierResource::collection($query->paginate(min(100, max(1, $request->integer('per_page')))))
+                ->additional(['meta' => ['summary' => $summary]]);
+        }
+
+        return SupplierResource::collection($query->get());
     }
 
     public function store(Request $request): JsonResponse

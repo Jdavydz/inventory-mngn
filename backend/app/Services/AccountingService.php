@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Models\Account;
 use App\Models\CashTransaction;
+use App\Models\CreditNote;
 use App\Models\Customer;
 use App\Models\CustomerReceipt;
+use App\Models\DebitNote;
 use App\Models\Expense;
 use App\Models\JournalEntry;
 use App\Models\Purchase;
@@ -23,6 +25,7 @@ class AccountingService
     public function __construct(
         protected PeriodLockService $periodLockService
     ) {}
+
     private const DEFAULT_ACCOUNTS = [
         ['code' => '1000', 'name' => 'Cash on Hand', 'type' => 'asset', 'category' => 'current_asset', 'is_system' => true],
         ['code' => '1010', 'name' => 'Bank', 'type' => 'asset', 'category' => 'current_asset', 'is_system' => true],
@@ -231,7 +234,7 @@ class AccountingService
         $this->refreshSupplierBalance((int) $payment->supplier_id);
     }
 
-    public function syncCreditNote(\App\Models\CreditNote $creditNote, User $user): void
+    public function syncCreditNote(CreditNote $creditNote, User $user): void
     {
         $this->ensureDefaultAccounts();
 
@@ -246,7 +249,9 @@ class AccountingService
                 'description' => "Credit Note: {$creditNote->reason}",
                 'lines' => [
                     $this->line('4100', $creditNote->total, 0, 'Sales return/allowance', null, null, $creditNote->location_id),
-                    $this->line('1100', 0, $creditNote->total, 'A/R reduction', 'customer', (int) $creditNote->customer_id, $creditNote->location_id),
+                    $creditNote->refund_method === 'cash'
+                        ? $this->line('1000', 0, $creditNote->total, 'Cash refund', null, null, $creditNote->location_id)
+                        : $this->line('1100', 0, $creditNote->total, 'A/R reduction', 'customer', (int) $creditNote->customer_id, $creditNote->location_id),
                 ],
             ],
             $user
@@ -255,7 +260,7 @@ class AccountingService
         $this->refreshCustomerBalance((int) $creditNote->customer_id);
     }
 
-    public function syncDebitNote(\App\Models\DebitNote $debitNote, User $user): void
+    public function syncDebitNote(DebitNote $debitNote, User $user): void
     {
         $this->ensureDefaultAccounts();
 
@@ -269,7 +274,7 @@ class AccountingService
                 'reference' => $debitNote->debit_note_number,
                 'description' => "Debit Note: {$debitNote->reason}",
                 'lines' => [
-                    $this->line('2000', 0, $debitNote->total, 'A/P reduction', 'supplier', (int) $debitNote->supplier_id, $debitNote->location_id),
+                    $this->line('2000', $debitNote->total, 0, 'A/P reduction', 'supplier', (int) $debitNote->supplier_id, $debitNote->location_id),
                     $this->line('1200', 0, $debitNote->total, 'Inventory/purchase return', null, null, $debitNote->location_id),
                 ],
             ],
@@ -615,10 +620,10 @@ class AccountingService
     private function persistEntry(array $data, User $user, ?JournalEntry $entry = null): JournalEntry
     {
         $this->ensureDefaultAccounts();
-        
+
         // Validate posting date is not in a locked period
         $this->periodLockService->validatePostingDate($data['entryDate']);
-        
+
         $lines = collect($data['lines'] ?? [])->map(function ($line) {
             return [
                 'account_id' => (int) $line['accountId'],
@@ -634,7 +639,7 @@ class AccountingService
         $this->validateLines($lines);
 
         return DB::transaction(function () use ($data, $user, $entry, $lines) {
-            $journalEntry = $entry ?? new JournalEntry();
+            $journalEntry = $entry ?? new JournalEntry;
             $journalEntry->fill([
                 'entry_number' => $journalEntry->exists ? $journalEntry->entry_number : $this->nextEntryNumber(),
                 'entry_date' => $data['entryDate'],

@@ -19,6 +19,9 @@ class SaleController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $query = Sale::with(['customer', 'location', 'soldBy', 'items.product']);
+        if (! $request->user()->hasFullAccess()) {
+            $query->where('location_id', $request->user()->location_id);
+        }
 
         if ($request->filled('search')) {
             $query->where('invoice_number', 'like', '%'.$request->search.'%');
@@ -40,7 +43,18 @@ class SaleController extends Controller
             $query->whereDate('created_at', '<=', $request->to_date);
         }
 
-        return SaleResource::collection($query->latest()->get());
+        $query->latest();
+        if ($request->filled('per_page')) {
+            $summary = [
+                'totalRevenue' => (clone $query)->sum('total'),
+                'completedCount' => (clone $query)->where('status', 'completed')->count(),
+            ];
+
+            return SaleResource::collection($query->paginate(min(100, max(1, $request->integer('per_page')))))
+                ->additional(['meta' => ['summary' => $summary]]);
+        }
+
+        return SaleResource::collection($query->get());
     }
 
     public function store(Request $request, AccountingService $accountingService): JsonResponse
@@ -59,6 +73,10 @@ class SaleController extends Controller
             'paymentMethod' => 'required|in:cash,card,transfer,credit',
             'notes' => 'nullable|string',
         ]);
+
+        if (($data['paymentMethod'] ?? null) === 'credit' && empty($data['customerId'])) {
+            return response()->json(['message' => 'Select a customer for a credit sale.'], 422);
+        }
 
         return DB::transaction(function () use ($data, $request, $accountingService) {
             $subtotal = collect($data['items'])->sum(fn ($i) => ($i['unitPrice'] * $i['quantity']) - ($i['discount'] ?? 0));
@@ -135,7 +153,7 @@ class SaleController extends Controller
     public function updateStatus(Request $request, Sale $sale): JsonResponse
     {
         $data = $request->validate([
-            'status' => 'required|in:completed,pending,cancelled,refunded',
+            'status' => 'required|in:completed,pending,cancelled',
         ]);
 
         return DB::transaction(function () use ($data, $sale, $request) {

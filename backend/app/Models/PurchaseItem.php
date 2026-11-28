@@ -4,8 +4,10 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class PurchaseItem extends Model {
+class PurchaseItem extends Model
+{
     protected $fillable = [
         'purchase_id', 'product_id', 'quantity', 'received_quantity',
         'unit_cost', 'total', 'expiry_date', 'batch_number',
@@ -17,11 +19,18 @@ class PurchaseItem extends Model {
         'expiry_date' => 'date',
     ];
 
-    public function purchase(): BelongsTo {
-        return $this->belongsTo( Purchase::class );
+    public function purchase(): BelongsTo
+    {
+        return $this->belongsTo(Purchase::class);
     }
 
-    public function product(): BelongsTo {
-        return $this->belongsTo( Product::class );
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class);
+    }
+
+    public function debitNoteItems(): HasMany
+    {
+        return $this->hasMany(DebitNoteItem::class);
     }
 }

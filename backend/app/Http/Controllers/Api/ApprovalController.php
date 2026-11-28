@@ -3,12 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\DocumentApproval;
-use App\Models\JournalEntry;
 use App\Models\CreditNote;
 use App\Models\DebitNote;
-use App\Services\ApprovalService;
+use App\Models\DocumentApproval;
+use App\Models\JournalEntry;
 use App\Services\AccountingService;
+use App\Services\ApprovalService;
+use App\Services\PosReturnService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,10 +26,14 @@ class ApprovalController extends Controller
             $query->where('document_type', $request->input('document_type'));
         }
 
-        $approvals = $query->orderBy('submitted_at', 'desc')->get();
+        $paginated = $request->filled('per_page');
+        $approvals = $paginated
+            ? $query->orderBy('submitted_at', 'desc')->paginate(min(100, max(1, $request->integer('per_page'))))
+            : $query->orderBy('submitted_at', 'desc')->get();
 
         // Load the actual documents
-        $approvals->each(function ($approval) {
+        $approvalsForDocuments = $paginated ? $approvals->getCollection() : $approvals;
+        $approvalsForDocuments->each(function ($approval) {
             $approval->document = $this->loadDocument($approval->document_type, $approval->document_id);
         });
 
@@ -45,23 +50,25 @@ class ApprovalController extends Controller
             $query->where('document_type', $request->input('document_type'));
         }
 
-        $approvals = $query->orderBy('updated_at', 'desc')->limit(100)->get();
+        $approvals = $request->filled('per_page')
+            ? $query->orderBy('updated_at', 'desc')->paginate(min(100, max(1, $request->integer('per_page'))))
+            : $query->orderBy('updated_at', 'desc')->limit(100)->get();
 
         return response()->json($approvals);
     }
 
-    public function approve(int $id, Request $request, ApprovalService $approvalService, AccountingService $accountingService): JsonResponse
+    public function approve(int $id, Request $request, ApprovalService $approvalService, AccountingService $accountingService, PosReturnService $posReturnService): JsonResponse
     {
         try {
-            if (!$approvalService->canApprove($request->user(), 'any')) {
+            if (! $approvalService->canApprove($request->user(), 'any')) {
                 return response()->json(['message' => 'You do not have permission to approve documents'], 403);
             }
 
-            $approval = DB::transaction(function () use ($id, $request, $approvalService, $accountingService) {
+            $approval = DB::transaction(function () use ($id, $request, $approvalService, $accountingService, $posReturnService) {
                 $approval = $approvalService->approve($id, $request->user());
 
                 // Update the actual document status and post journal if needed
-                $this->updateDocumentAfterApproval($approval, $request->user(), $accountingService);
+                $this->updateDocumentAfterApproval($approval, $request->user(), $accountingService, $posReturnService);
 
                 return $approval->load(['submittedBy', 'approvedBy']);
             });
@@ -79,7 +86,7 @@ class ApprovalController extends Controller
         ]);
 
         try {
-            if (!$approvalService->canApprove($request->user(), 'any')) {
+            if (! $approvalService->canApprove($request->user(), 'any')) {
                 return response()->json(['message' => 'You do not have permission to reject documents'], 403);
             }
 
@@ -108,11 +115,11 @@ class ApprovalController extends Controller
         };
     }
 
-    private function updateDocumentAfterApproval(DocumentApproval $approval, $user, AccountingService $accountingService): void
+    private function updateDocumentAfterApproval(DocumentApproval $approval, $user, AccountingService $accountingService, PosReturnService $posReturnService): void
     {
         match ($approval->document_type) {
             'journal_entry' => $this->approveJournalEntry($approval->document_id, $user),
-            'credit_note' => $this->approveCreditNote($approval->document_id, $user, $accountingService),
+            'credit_note' => $this->approveCreditNote($approval->document_id, $user, $accountingService, $posReturnService),
             'debit_note' => $this->approveDebitNote($approval->document_id, $user, $accountingService),
             default => null,
         };
@@ -137,11 +144,11 @@ class ApprovalController extends Controller
         ]);
     }
 
-    private function approveCreditNote(int $id, $user, AccountingService $accountingService): void
+    private function approveCreditNote(int $id, $user, AccountingService $accountingService, PosReturnService $posReturnService): void
     {
-        $creditNote = CreditNote::findOrFail($id);
+        $creditNote = CreditNote::with('items')->findOrFail($id);
         $creditNote->update(['status' => 'approved']);
-        $accountingService->syncCreditNote($creditNote, $user);
+        $posReturnService->fulfill($creditNote, $user, $accountingService);
     }
 
     private function approveDebitNote(int $id, $user, AccountingService $accountingService): void

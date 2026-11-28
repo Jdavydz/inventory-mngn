@@ -1,3 +1,4 @@
+import { getApiErrorDetails } from "../../utils/apiErrors";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -16,10 +17,8 @@ import {
   Printer,
   Trash2,
 } from "lucide-react";
-import {
-  DateRangePicker,
-  getDefaultRange,
-} from "../../components/ui/DateRangePicker";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { getDefaultRange } from "../../utils/dateRange";
 import type { DateRange } from "../../components/ui/DateRangePicker";
 import { Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
@@ -27,15 +26,18 @@ import { Badge, StatusBadge } from "../../components/ui/Badge";
 import { Pagination } from "../../components/ui/Table";
 import { Drawer } from "../../components/ui/Drawer";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { useToast } from "../../components/ui/Toast";
+import { Modal } from "../../components/ui/Modal";
+import { useToast } from "../../hooks/useToast";
 import {
   formatCurrency,
   formatDateTime,
   formatDate,
   downloadCSV,
 } from "../../utils/helpers";
-import { useSales, useCustomers, useDeleteSale } from "../../hooks/useApi";
+import { usePagedSales, useCustomers, useDeleteSale, useCreatePosReturn } from "../../hooks/useApi";
+import api from "../../lib/api";
 import { useDebounce } from "../../hooks/useDebounce";
+import { useIndustry } from "../../hooks/useIndustry";
 import { usePermissions } from "../../hooks/usePermissions";
 import type { Sale } from "../../types";
 
@@ -47,6 +49,7 @@ const PAYMENT_COLORS: Record<string, string> = {
 };
 
 export default function Sales() {
+  const industry = useIndustry();
   const navigate = useNavigate();
   const { can } = usePermissions();
   const toast = useToast();
@@ -56,20 +59,39 @@ export default function Sales() {
   const [page, setPage] = useState(1);
   const [detailSale, setDetailSale] = useState<Sale | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Sale | null>(null);
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
+  const [returnCustomerId, setReturnCustomerId] = useState("");
+  const [refundMethod, setRefundMethod] = useState<"store_credit" | "cash">("store_credit");
+  const PAGE_SIZE = 8;
 
   const debouncedSearch = useDebounce(search, 400);
 
-  const apiParams: Record<string, any> = {
+  const apiParams: Record<string, unknown> = {
     ...(debouncedSearch && { search: debouncedSearch }),
     ...(statusFilter !== "all" && { status: statusFilter }),
     from_date: dateRange.from,
     to_date: dateRange.to,
+    page,
+    per_page: PAGE_SIZE,
   };
 
-  function handleExport() {
+  const { data: salesPage, isLoading } = usePagedSales(apiParams);
+  const salesList = salesPage?.items ?? [];
+
+  async function handleExport() {
+    try {
+      const response = await api.get<{ data: Sale[] }>("/sales", {
+        params: {
+          ...(debouncedSearch && { search: debouncedSearch }),
+          ...(statusFilter !== "all" && { status: statusFilter }),
+          from_date: dateRange.from,
+          to_date: dateRange.to,
+        },
+      });
     downloadCSV(
       `sales_${dateRange.from}_${dateRange.to}`,
-      (salesList as Sale[]).map((s) => ({
+      response.data.data.map((s) => ({
         Invoice: s.invoiceNumber,
         Date: formatDate(s.createdAt),
         Customer: s.customer?.name ?? "Walk-in",
@@ -82,6 +104,9 @@ export default function Sales() {
         Status: s.status,
       })),
     );
+    } catch (error) {
+      toast.error(getApiErrorDetails(error).message ?? "Could not export sales.");
+    }
   }
 
   function printReceipt(sale: Sale) {
@@ -97,7 +122,7 @@ export default function Sales() {
       .write(`<!DOCTYPE html><html><head><title>Receipt ${sale.invoiceNumber}</title>
     <style>body{font-family:monospace;font-size:12px;margin:20px}h2{text-align:center;margin:0}p{margin:2px 0;text-align:center}table{width:100%;border-collapse:collapse;margin-top:8px}th{background:#f0f0f0;padding:4px 8px;font-size:11px}td{border-top:1px solid #eee}.total{font-weight:bold;font-size:14px}.divider{border-top:1px dashed #999;margin:8px 0}</style>
     </head><body>
-    <h2>JUPITER POS</h2><p>Receipt</p>
+    <h2>POS</h2><p>Receipt</p>
     <div class="divider"></div>
     <p><b>Invoice:</b> ${sale.invoiceNumber}</p>
     <p><b>Date:</b> ${formatDateTime(sale.createdAt)}</p>
@@ -117,11 +142,37 @@ export default function Sales() {
     w.focus();
     w.print();
   }
-  const PAGE_SIZE = 8;
-
-  const { data: salesList = [], isLoading } = useSales(apiParams);
   const { data: customerList = [] } = useCustomers();
   const deleteSale = useDeleteSale();
+  const createPosReturn = useCreatePosReturn();
+
+  async function submitReturn() {
+    if (!detailSale) return;
+    const items = detailSale.items
+      .filter((item) => (returnQuantities[item.id] ?? 0) > 0)
+      .map((item) => ({ sale_item_id: item.id, quantity: returnQuantities[item.id] }));
+    if (items.length === 0) {
+      toast.error("Enter a return quantity for at least one item.");
+      return;
+    }
+    try {
+      await createPosReturn.mutateAsync({
+        saleId: detailSale.id,
+        data: {
+          customer_id: detailSale.customerId ?? returnCustomerId,
+          refund_method: refundMethod,
+          restock: true,
+          notes: "POS return",
+          items,
+        },
+      });
+      toast.success("Return submitted for approval. Stock and accounting will update when approved.");
+      setReturnOpen(false);
+      setReturnQuantities({});
+    } catch (error) {
+      toast.error(getApiErrorDetails(error).message ?? "Could not process this return.");
+    }
+  }
 
   function handleDeleteSale(sale: Sale) {
     setDeleteTarget(sale);
@@ -134,9 +185,9 @@ export default function Sales() {
         setDetailSale(null);
         setDeleteTarget(null);
       },
-      onError: (error: any) => {
+      onError: (error) => {
         const msg =
-          error?.response?.data?.message ??
+          getApiErrorDetails(error).message ??
           error?.message ??
           "Failed to delete sale";
         toast.error(msg);
@@ -152,17 +203,17 @@ export default function Sales() {
       </div>
     );
 
-  const filtered = salesList as Sale[];
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const totalRevenue = filtered.reduce((a, s) => a + s.total, 0);
-  const paidCount = filtered.filter((s) => s.status === "completed").length;
+  const filtered = salesList;
+  const paginated = filtered;
+  const totalRevenue = salesPage?.summary.totalRevenue ?? 0;
+  const paidCount = salesPage?.summary.completedCount ?? 0;
 
   return (
     <div className="flex flex-col gap-5 animate-fade-in">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Sales</h2>
+          <h2 className="text-xl font-bold text-slate-900">{industry.saleLabel}</h2>
           <p className="text-sm text-slate-500">
             View transactions and process new sales
           </p>
@@ -197,7 +248,7 @@ export default function Sales() {
           },
           {
             label: "Total Transactions",
-            value: salesList.length,
+            value: salesPage?.total ?? 0,
             icon: ShoppingCart,
             color: "emerald",
           },
@@ -386,7 +437,7 @@ export default function Sales() {
           <Pagination
             page={page}
             pageSize={PAGE_SIZE}
-            total={filtered.length}
+            total={salesPage?.total ?? 0}
             onChange={setPage}
           />
         </div>
@@ -418,6 +469,18 @@ export default function Sales() {
                 >
                   <Trash2 size={13} />
                   {deleteSale.isPending ? "Deleting..." : "Delete"}
+                </button>
+              )}
+              {can("sales", "add") && detailSale.status === "completed" && (
+                <button
+                  onClick={() => {
+                    setReturnCustomerId(detailSale.customerId ?? "");
+                    setReturnQuantities({});
+                    setReturnOpen(true);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-xs font-medium text-amber-700 transition-colors"
+                >
+                  Process Return
                 </button>
               )}
             </div>
@@ -556,6 +619,64 @@ export default function Sales() {
           </div>
         )}
       </Drawer>
+
+      <Modal
+        isOpen={returnOpen}
+        onClose={() => setReturnOpen(false)}
+        title={`Return items${detailSale ? ` · ${detailSale.invoiceNumber}` : ""}`}
+        footer={(
+          <>
+            <Button variant="outline" onClick={() => setReturnOpen(false)}>Cancel</Button>
+            <Button onClick={submitReturn} disabled={createPosReturn.isPending}>
+              {createPosReturn.isPending ? "Submitting…" : "Submit return"}
+            </Button>
+          </>
+        )}
+      >
+        {detailSale && (
+          <div className="flex flex-col gap-4">
+            {!detailSale.customerId && (
+              <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
+                Returning customer
+                <select value={returnCustomerId} onChange={(event) => setReturnCustomerId(event.target.value)} className="h-10 rounded-lg border border-slate-200 px-3">
+                  <option value="">Select customer…</option>
+                  {customerList.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
+              Refund method
+              <select value={refundMethod} onChange={(event) => setRefundMethod(event.target.value as "store_credit" | "cash")} className="h-10 rounded-lg border border-slate-200 px-3">
+                <option value="store_credit">Store credit</option>
+                <option value="cash">Cash refund</option>
+              </select>
+            </label>
+            <div className="divide-y divide-slate-100">
+              {detailSale.items.map((item) => (
+                <label key={item.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium text-slate-800">{item.product?.name ?? "Product"}</span>
+                    <span className="text-xs text-slate-500">Sold {item.quantity} · {formatCurrency(item.unitPrice)} each</span>
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={item.quantity}
+                    value={returnQuantities[item.id] ?? 0}
+                    onChange={(event) => setReturnQuantities((current) => ({
+                      ...current,
+                      [item.id]: Math.min(item.quantity, Math.max(0, Number(event.target.value))),
+                    }))}
+                    className="w-20 rounded-lg border border-slate-200 px-2 py-2 text-right"
+                    aria-label={`Return quantity for ${item.product?.name ?? "product"}`}
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-slate-500">Returns require approval before stock and accounting are updated.</p>
+          </div>
+        )}
+      </Modal>
 
       <ConfirmDialog
         isOpen={!!deleteTarget}

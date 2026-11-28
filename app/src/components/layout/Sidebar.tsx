@@ -24,6 +24,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useDashboardStats } from "../../hooks/useApi";
 import { usePermissions } from "../../hooks/usePermissions";
 import type { PermissionModule } from "../../types";
+import { useIndustry } from "../../hooks/useIndustry";
 import logo from "../../assets/logo.png";
 const NAV_ITEMS: Array<{
   label: string;
@@ -93,6 +94,7 @@ export function Sidebar({
 }: SidebarProps) {
   const { user, logout } = useAuth();
   const { canViewModule } = usePermissions();
+  const industry = useIndustry();
   const { data: statsData } = useDashboardStats();
   const location = useLocation();
   const alertCount =
@@ -100,7 +102,7 @@ export function Sidebar({
     (statsData?.expiringSoon ?? 0) +
     (statsData?.pendingPurchases ?? 0);
 
-  const SidebarContent = () => (
+  const renderSidebarContent = () => (
     <div className="flex flex-col h-full">
       {/* Logo */}
       <div
@@ -127,6 +129,17 @@ export function Sidebar({
           {NAV_ITEMS.filter(
             (item) => !item.module || canViewModule(item.module),
           ).map((item) => {
+            const itemLabel = item.path === "/inventory"
+              ? industry.inventoryLabel
+              : item.path === "/sales"
+                ? industry.saleLabel
+                : item.path === "/purchases"
+                  ? industry.purchaseLabel
+                  : item.path === "/customers"
+                    ? industry.customerLabel
+                    : item.path === "/suppliers"
+                      ? industry.supplierLabel
+                      : item.label;
             const active =
               location.pathname === item.path ||
               (item.path !== "/dashboard" &&
@@ -143,10 +156,10 @@ export function Sidebar({
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
                   collapsed && "justify-center px-2",
                 )}
-                title={collapsed ? item.label : undefined}
+                title={collapsed ? itemLabel : undefined}
               >
                 <item.icon size={18} className="shrink-0" />
-                {!collapsed && <span className="truncate">{item.label}</span>}
+                {!collapsed && <span className="truncate">{itemLabel}</span>}
               </NavLink>
             );
           })}
@@ -228,7 +241,7 @@ export function Sidebar({
       {/* Mobile sidebar */}
       <aside
         className={cn(
-          "fixed top-0 left-0 h-full z-50 w-64 bg-white border-r border-slate-100 shadow-xl lg:hidden transition-transform duration-300",
+          "fixed top-0 left-0 h-full z-50 w-64 bg-[#fbfdfc] border-r border-slate-200 shadow-xl lg:hidden transition-transform duration-300",
           mobileOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
@@ -238,17 +251,17 @@ export function Sidebar({
         >
           <Menu size={18} />
         </button>
-        <SidebarContent />
+        {renderSidebarContent()}
       </aside>
 
       {/* Desktop sidebar */}
       <aside
         className={cn(
-          "hidden lg:flex flex-col h-screen bg-white border-r border-slate-100 shrink-0 transition-all duration-300 relative",
+          "hidden lg:flex flex-col h-screen bg-[#fbfdfc] border-r border-slate-200 shrink-0 transition-all duration-300 relative",
           collapsed ? "w-16" : "w-60",
         )}
       >
-        <SidebarContent />
+        {renderSidebarContent()}
         {/* Collapse toggle */}
         <button
           onClick={onToggle}

@@ -1,3 +1,4 @@
+import { getApiErrorDetails } from "../../utils/apiErrors";
 import { useState } from "react";
 import {
   Plus,
@@ -18,14 +19,14 @@ import { Button } from "../../components/ui/Button";
 import { StatusBadge } from "../../components/ui/Badge";
 import { Modal } from "../../components/ui/Modal";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { useToast } from "../../components/ui/Toast";
+import { useToast } from "../../hooks/useToast";
 import { Input, Textarea } from "../../components/ui/Input";
 import { Combobox } from "../../components/ui/Combobox";
 import { Pagination } from "../../components/ui/Table";
 import { Drawer } from "../../components/ui/Drawer";
 import { formatDate, downloadCSV } from "../../utils/helpers";
 import {
-  useTransfers,
+  usePagedApiList,
   useProducts,
   useLocations,
   useCreateTransfer,
@@ -33,10 +34,8 @@ import {
   useDeleteTransfer,
 } from "../../hooks/useApi";
 import { useDebounce } from "../../hooks/useDebounce";
-import {
-  DateRangePicker,
-  getDefaultRange,
-} from "../../components/ui/DateRangePicker";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { getDefaultRange } from "../../utils/dateRange";
 import type { DateRange } from "../../components/ui/DateRangePicker";
 import { usePermissions } from "../../hooks/usePermissions";
 import { useAuth } from "../../context/AuthContext";
@@ -75,14 +74,17 @@ export default function Transfers() {
 
   const debouncedSearch = useDebounce(search, 400);
 
-  const apiParams: Record<string, any> = {
+  const apiParams: Record<string, unknown> = {
     ...(debouncedSearch && { search: debouncedSearch }),
     ...(statusFilter !== "all" && { status: statusFilter }),
     from_date: dateRange.from,
     to_date: dateRange.to,
+    page,
+    per_page: PAGE_SIZE,
   };
 
-  const { data: transfers = [], isLoading } = useTransfers(apiParams);
+  const { data: transferPage, isLoading } = usePagedApiList<StockTransfer>("/transfers", "transfers-page", apiParams, true);
+  const transfers = transferPage?.items ?? [];
   const { data: MOCK_PRODUCTS = [] } = useProducts();
   const { data: MOCK_LOCATIONS = [] } = useLocations();
   const createTransferMut = useCreateTransfer();
@@ -96,13 +98,8 @@ export default function Transfers() {
       </div>
     );
 
-  const filtered = (transfers as StockTransfer[]).filter((t) => {
-    const matchSearch =
-      !search || t.transferNumber.toLowerCase().includes(search.toLowerCase());
-    const matchStatus = statusFilter === "all" || t.status === statusFilter;
-    return matchSearch && matchStatus;
-  });
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const filtered = transfers;
+  const paginated = filtered;
 
   const updateStatus = async (id: string, status: TransferStatus) => {
     await updateStatusMut.mutateAsync({ id, status });
@@ -120,9 +117,9 @@ export default function Transfers() {
         setDetailT(null);
         setDeleteTarget(null);
       },
-      onError: (error: any) => {
+      onError: (error) => {
         const msg =
-          error?.response?.data?.message ??
+          getApiErrorDetails(error).message ??
           error?.message ??
           "Failed to delete transfer";
         toast.error(msg);
@@ -170,15 +167,9 @@ export default function Transfers() {
     );
   };
 
-  const pendingCount = (transfers as StockTransfer[]).filter(
-    (t) => t.status === "pending",
-  ).length;
-  const inTransitCount = (transfers as StockTransfer[]).filter(
-    (t) => t.status === "dispatched",
-  ).length;
-  const completedCount = (transfers as StockTransfer[]).filter(
-    (t) => t.status === "received",
-  ).length;
+  const pendingCount = transferPage?.summary.pendingCount ?? 0;
+  const inTransitCount = transferPage?.summary.dispatchedCount ?? 0;
+  const completedCount = transferPage?.summary.receivedCount ?? 0;
 
   return (
     <div className="flex flex-col gap-5 animate-fade-in">
@@ -407,7 +398,7 @@ export default function Transfers() {
           <Pagination
             page={page}
             pageSize={PAGE_SIZE}
-            total={filtered.length}
+            total={transferPage?.total ?? 0}
             onChange={setPage}
           />
         </div>
@@ -581,10 +572,10 @@ export default function Transfers() {
               disabled={isScoped}
               options={
                 isScoped
-                  ? (MOCK_LOCATIONS as any[])
+                  ? (MOCK_LOCATIONS )
                       .filter((l) => String(l.id) === String(user!.locationId))
                       .map((l) => ({ value: String(l.id), label: l.name }))
-                  : (MOCK_LOCATIONS as any[])
+                  : (MOCK_LOCATIONS )
                       .filter((l) => l.isActive !== false)
                       .map((l) => ({ value: String(l.id), label: l.name }))
               }
@@ -594,7 +585,7 @@ export default function Transfers() {
               label="To Location *"
               value={form.toLocationId}
               onChange={(v) => setForm({ ...form, toLocationId: v })}
-              options={(MOCK_LOCATIONS as any[])
+              options={(MOCK_LOCATIONS )
                 .filter(
                   (l) =>
                     l.isActive !== false &&
@@ -631,7 +622,7 @@ export default function Transfers() {
                         ),
                       )
                     }
-                    options={MOCK_PRODUCTS.map((p: any) => ({
+                    options={MOCK_PRODUCTS.map((p) => ({
                       value: p.id,
                       label: p.name,
                     }))}

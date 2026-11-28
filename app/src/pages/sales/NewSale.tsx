@@ -23,6 +23,8 @@ import {
   useCreateSale,
 } from "../../hooks/useApi";
 import { useAuthStore } from "../../store/authStore";
+import { useToast } from "../../hooks/useToast";
+import type { Product } from "../../types";
 
 interface CartItem {
   productId: string;
@@ -35,6 +37,7 @@ interface CartItem {
 
 export default function NewSale() {
   const navigate = useNavigate();
+  const toast = useToast();
   const currentUser = useAuthStore((s) => s.user);
   const isScoped =
     !!currentUser?.locationId &&
@@ -62,21 +65,22 @@ export default function NewSale() {
     if (!search.trim()) return products.slice(0, 8);
     return products
       .filter(
-        (p: any) =>
+        (p) =>
           p.name.toLowerCase().includes(search.toLowerCase()) ||
           p.genericName?.toLowerCase().includes(search.toLowerCase()) ||
-          p.sku.toLowerCase().includes(search.toLowerCase()),
+          p.sku.toLowerCase().includes(search.toLowerCase()) ||
+          p.barcode?.toLowerCase().includes(search.toLowerCase()),
       )
       .slice(0, 12);
   })();
 
   const getStockQty = (productId: string) => {
-    return (stockItems as any[])
+    return (stockItems )
       .filter((s) => s.productId === productId)
-      .reduce((a: number, s: any) => a + s.availableQuantity, 0);
+      .reduce((a: number, s) => a + s.availableQuantity, 0);
   };
 
-  const addToCart = (product: any) => {
+  const addToCart = (product: Product) => {
     const maxQty = getStockQty(product.id);
     const existing = cart.find((c) => c.productId === product.id);
     if (existing) {
@@ -87,7 +91,7 @@ export default function NewSale() {
         ),
       );
     } else {
-      const customer = (customers as any[]).find((c) => c.id === customerId);
+      const customer = (customers ).find((c) => c.id === customerId);
       const price =
         (customer?.type === "wholesale"
           ? product.wholesalePrice
@@ -124,6 +128,10 @@ export default function NewSale() {
 
   const handleCheckout = async () => {
     if (cart.length === 0 || !locationId) return;
+    if (paymentMethod === "credit" && !customerId) {
+      toast.error("Select a customer before recording a credit sale.");
+      return;
+    }
     setProcessing(true);
     try {
       const effectiveAmountPaid = amountPaid === "" ? total : amountPaid;
@@ -177,7 +185,7 @@ export default function NewSale() {
               onChange={setCustomerId}
               options={[
                 { value: "", label: "Walk-in Customer" },
-                ...customers.map((c: any) => ({
+                ...customers.map((c) => ({
                   value: c.id,
                   label: `${c.name} (${c.type})`,
                 })),
@@ -191,12 +199,12 @@ export default function NewSale() {
               disabled={isScoped}
               options={
                 isScoped
-                  ? (locations as any[])
+                  ? (locations )
                       .filter(
                         (l) => String(l.id) === String(currentUser!.locationId),
                       )
                       .map((l) => ({ value: String(l.id), label: l.name }))
-                  : (locations as any[])
+                  : (locations )
                       .filter((l) => l.isActive !== false)
                       .map((l) => ({
                         value: String(l.id),
@@ -237,10 +245,10 @@ export default function NewSale() {
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 max-h-[340px] overflow-y-auto">
-              {filteredProducts.map((product: any) => {
+              {filteredProducts.map((product) => {
                 const stock = getStockQty(product.id);
                 const inCart = cart.find((c) => c.productId === product.id);
-                const customer = (customers as any[]).find(
+                const customer = (customers ).find(
                   (c) => c.id === customerId,
                 );
                 const price =

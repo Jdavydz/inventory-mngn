@@ -110,12 +110,6 @@ export function DateRangePicker({
   const [localTo, setLocalTo] = useState(value.to);
   const ref = useRef<HTMLDivElement>(null);
 
-  // Sync local state when value changes externally
-  useEffect(() => {
-    setLocalFrom(value.from);
-    setLocalTo(value.to);
-  }, [value.from, value.to]);
-
   // Close on outside click
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -148,7 +142,13 @@ export function DateRangePicker({
     <div ref={ref} className={`relative inline-block ${className}`}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!open) {
+            setLocalFrom(value.from);
+            setLocalTo(value.to);
+          }
+          setOpen((o) => !o);
+        }}
         className="flex items-center gap-2 h-9 px-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700 hover:border-indigo-300 hover:bg-white transition-all focus:outline-none focus:ring-2 focus:ring-indigo-100 whitespace-nowrap"
       >
         <Calendar size={14} className="text-slate-400 shrink-0" />
@@ -234,28 +234,4 @@ export function DateRangePicker({
       )}
     </div>
   );
-}
-
-/** Helper: get default "This Month" range */
-export function getDefaultRange(): DateRange {
-  return PRESETS.find((p) => p.label === "This Month")!.getValue();
-}
-
-/** Helper: filter any array by a date field against a DateRange */
-export function filterByDateRange<T>(
-  items: T[],
-  getDate: (item: T) => string | Date | null | undefined,
-  range: DateRange,
-): T[] {
-  if (!range.from && !range.to) return items;
-  const from = range.from ? new Date(range.from + "T00:00:00") : null;
-  const to = range.to ? new Date(range.to + "T23:59:59") : null;
-  return items.filter((item) => {
-    const raw = getDate(item);
-    if (!raw) return false;
-    const d = typeof raw === "string" ? new Date(raw) : raw;
-    if (from && d < from) return false;
-    if (to && d > to) return false;
-    return true;
-  });
 }

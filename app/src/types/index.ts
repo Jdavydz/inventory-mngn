@@ -269,7 +269,8 @@ export type CashTransactionType =
   | "withdrawal"
   | "miscellaneous"
   | "customer_receipt"
-  | "supplier_payment";
+  | "supplier_payment"
+  | "customer_refund";
 
 export interface CashTransaction {
   id: string;
@@ -357,7 +358,7 @@ export interface DocumentApproval {
   rejectedAt?: string;
   rejectionReason?: string;
   status: ApprovalStatus;
-  document?: any; // The actual document (JournalEntry, CreditNote, etc.)
+  document?: unknown; // The actual document (JournalEntry, CreditNote, etc.)
   createdAt?: string;
   updatedAt?: string;
 }
@@ -404,6 +405,8 @@ export interface CreditNote {
   reason: CreditNoteReason;
   notes?: string;
   status: CreditNoteStatus;
+  refundMethod?: "store_credit" | "cash";
+  restock?: boolean;
   items: CreditNoteItem[];
   createdAt?: string;
   updatedAt?: string;
@@ -424,6 +427,7 @@ export interface DebitNoteItem {
   id?: string;
   debitNoteId?: string;
   productId?: string;
+  purchaseItemId?: string;
   product?: Product;
   description: string;
   quantity: number;
@@ -468,7 +472,10 @@ export interface Expense {
   id: string;
   category: ExpenseCategory;
   amount: number;
+  title?: string;
+  name?: string;
   description: string;
+  notes?: string;
   locationId: string;
   location: Location;
   date: string;
@@ -617,16 +624,23 @@ export interface AccountingOverview {
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 export interface DashboardStats {
-  totalRevenue: number;
-  revenueChange: number;
-  totalSales: number;
-  salesChange: number;
-  totalProducts: number;
-  lowStockCount: number;
-  totalCustomers: number;
-  customersChange: number;
-  pendingTransfers: number;
-  pendingAdjustments: number;
-  expiringProducts: number;
-  totalExpenses: number;
+  totalRevenue?: number;
+  revenueChange?: number;
+  totalSales?: number;
+  salesChange?: number;
+  totalProducts?: number;
+  lowStockCount?: number;
+  totalCustomers?: number;
+  customersChange?: number;
+  pendingTransfers?: number;
+  pendingAdjustments?: number;
+  expiringProducts?: number;
+  totalExpenses?: number;
+  revenueGrowth?: number;
+  lowStock?: number;
+  expiringSoon?: number;
+  pendingPurchases?: number;
+  newCustomersThisMonth?: number;
+  revenueTrend?: Array<{ month: string; revenue: number }>;
+  topProducts?: Array<{ name: string; total_revenue: number }>;
 }

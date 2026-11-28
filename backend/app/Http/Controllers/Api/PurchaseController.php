@@ -19,12 +19,15 @@ class PurchaseController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $query = Purchase::with(['supplier', 'location', 'items.product']);
+        if (! $request->user()->hasFullAccess()) {
+            $query->where('location_id', $request->user()->location_id);
+        }
 
         if ($request->filled('search')) {
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('po_number', 'like', "%{$search}%")
-                  ->orWhereHas('supplier', fn ($s) => $s->where('name', 'like', "%{$search}%"));
+                    ->orWhereHas('supplier', fn ($s) => $s->where('name', 'like', "%{$search}%"));
             });
         }
 
@@ -48,7 +51,21 @@ class PurchaseController extends Controller
             $query->whereDate('created_at', '<=', $request->to_date);
         }
 
-        return PurchaseResource::collection($query->latest()->get());
+        $query->latest();
+        if ($request->filled('per_page')) {
+            $summary = [
+                'pendingCount' => (clone $query)->where('status', 'pending')->count(),
+                'partialCount' => (clone $query)->where('status', 'partial')->count(),
+                'receivedCount' => (clone $query)->where('status', 'received')->count(),
+                'totalAmount' => (float) (clone $query)->sum('total'),
+                'receivedSpend' => (float) (clone $query)->where('status', 'received')->sum('total'),
+            ];
+
+            return PurchaseResource::collection($query->paginate(min(100, max(1, $request->integer('per_page')))))
+                ->additional(['meta' => ['summary' => $summary]]);
+        }
+
+        return PurchaseResource::collection($query->get());
     }
 
     public function store(Request $request): JsonResponse
@@ -116,6 +133,8 @@ class PurchaseController extends Controller
     {
         $data = $request->validate([
             'status' => 'sometimes|in:pending,received,partial,cancelled',
+            'receivedQuantities' => 'sometimes|array',
+            'receivedQuantities.*' => 'integer|min:0',
             'receivedDate' => 'nullable|date',
             'amountPaid' => 'sometimes|numeric|min:0',
             'notes' => 'nullable|string',
@@ -123,32 +142,58 @@ class PurchaseController extends Controller
 
         return DB::transaction(function () use ($data, $purchase, $request, $accountingService) {
             $oldStatus = $purchase->status;
-            $oldPosted = in_array($oldStatus, ['received', 'partial'], true);
+            $purchase->loadMissing('items');
+
+            if ($oldStatus === 'cancelled' || ($oldStatus === 'received' && isset($data['status']) && ! in_array($data['status'], ['cancelled', 'received'], true))) {
+                abort(422, 'This purchase cannot move back to an earlier status.');
+            }
+
+            if (isset($data['receivedQuantities']) || ($data['status'] ?? null) === 'received') {
+                foreach ($purchase->items as $item) {
+                    $previousQuantity = (int) $item->received_quantity;
+                    $desiredQuantity = ($data['status'] ?? null) === 'received'
+                        ? (int) $item->quantity
+                        : (int) ($data['receivedQuantities'][$item->id] ?? $previousQuantity);
+
+                    if ($desiredQuantity > (int) $item->quantity) {
+                        abort(422, 'Received quantity cannot exceed the ordered quantity.');
+                    }
+                    if ($desiredQuantity < $previousQuantity) {
+                        abort(422, 'Received quantities cannot be reduced. Use a debit note to record a supplier return.');
+                    }
+
+                    $delta = $desiredQuantity - $previousQuantity;
+                    if ($delta !== 0) {
+                        $stock = StockItem::firstOrNew([
+                            'product_id' => $item->product_id,
+                            'location_id' => $purchase->location_id,
+                            'batch_number' => $item->batch_number,
+                        ]);
+                        $stock->quantity = max(0, (int) $stock->quantity + $delta);
+                        $stock->expiry_date = $item->expiry_date;
+                        $stock->save();
+                        $item->update(['received_quantity' => $desiredQuantity]);
+                    }
+                }
+            }
+
+            $allReceived = $purchase->items->every(fn ($item) => (int) $item->fresh()->received_quantity === (int) $item->quantity);
+            $anyReceived = $purchase->items->contains(fn ($item) => (int) $item->fresh()->received_quantity > 0);
+            $status = $data['status'] ?? $oldStatus;
+            if (isset($data['receivedQuantities'])) {
+                $status = $allReceived ? 'received' : ($anyReceived ? 'partial' : 'pending');
+            } elseif (($data['status'] ?? null) === 'partial') {
+                $status = $allReceived ? 'received' : ($anyReceived ? 'partial' : 'pending');
+            }
 
             $purchase->update([
-                'status' => $data['status'] ?? $purchase->status,
+                'status' => $status,
                 'received_date' => $data['receivedDate'] ?? $purchase->received_date,
                 'amount_paid' => $data['amountPaid'] ?? $purchase->amount_paid,
                 'notes' => $data['notes'] ?? $purchase->notes,
             ]);
 
-            $newPosted = in_array($purchase->status, ['received', 'partial'], true);
-
-            if (! $oldPosted && $newPosted) {
-                foreach ($purchase->items as $item) {
-                    $item->update(['received_quantity' => $item->quantity]);
-
-                    $stock = StockItem::firstOrNew([
-                        'product_id' => $item->product_id,
-                        'location_id' => $purchase->location_id,
-                        'batch_number' => $item->batch_number,
-                    ]);
-                    $stock->quantity += $item->quantity;
-                    $stock->expiry_date = $item->expiry_date;
-                    $stock->save();
-                }
-
-            } elseif ($oldPosted && ! $newPosted) {
+            if ($purchase->status === 'cancelled' && in_array($oldStatus, ['received', 'partial'], true)) {
                 foreach ($purchase->items as $item) {
                     $receivedQuantity = (int) $item->received_quantity;
                     if ($receivedQuantity <= 0) {
@@ -161,6 +206,9 @@ class PurchaseController extends Controller
                         ->first();
 
                     if ($stock) {
+                        if ((int) $stock->quantity < $receivedQuantity) {
+                            abort(422, 'This purchase cannot be cancelled because some received stock has already been used.');
+                        }
                         $stock->decrement('quantity', $receivedQuantity);
                     }
 

@@ -1,3 +1,4 @@
+import { getApiErrorDetails } from "../../utils/apiErrors";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -71,10 +72,11 @@ export default function AcceptInvitation() {
       });
       setAuth(data.token, data.user);
       navigate("/dashboard");
-    } catch (err: any) {
+    } catch (err) {
+      const errorDetails = getApiErrorDetails(err);
       const msg =
-        err.response?.data?.message ??
-        Object.values(err.response?.data?.errors ?? {})[0] ??
+        errorDetails.message ??
+        Object.values(errorDetails.errors ?? {})[0]?.[0] ??
         "Failed to accept invitation";
       setFormError(Array.isArray(msg) ? msg[0] : msg);
     }
@@ -94,7 +96,7 @@ export default function AcceptInvitation() {
 
   // ── Invalid / expired token ──────────────────────────────
   if (inviteError || !invite) {
-    const status = (inviteError as any)?.response?.status;
+    const status = getApiErrorDetails(inviteError).status;
     const isExpired = status === 410;
     return (
       <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">

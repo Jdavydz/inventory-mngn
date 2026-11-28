@@ -28,8 +28,7 @@ import {
   downloadCSV,
 } from "../../utils/helpers";
 import {
-  useProducts,
-  useStock,
+  usePagedApiList,
   useLocations,
   useCreateProduct,
   useUpdateProduct,
@@ -38,18 +37,9 @@ import {
 } from "../../hooks/useApi";
 import { usePermissions } from "../../hooks/usePermissions";
 import { useDebounce } from "../../hooks/useDebounce";
+import { useIndustry } from "../../hooks/useIndustry";
+import { getItemSingular } from "../../utils/industries";
 import type { Product } from "../../types";
-
-const CATEGORIES = [
-  "All",
-  "Analgesics",
-  "Antimalarials",
-  "Antibiotics",
-  "Vitamins",
-  "Antihypertensives",
-  "OTC",
-  "Antidiabetics",
-];
 
 type TabType = "products" | "stock" | "adjustments";
 
@@ -75,13 +65,13 @@ interface ProductFormState {
 const EMPTY_FORM: ProductFormState = {
   name: "",
   genericName: "",
-  category: "Analgesics",
+  category: "General",
   sku: "",
   barcode: "",
   manufacturer: "",
-  form: "Tablet",
+  form: "",
   strength: "",
-  unit: "Tablet",
+  unit: "Piece",
   unitCost: "",
   sellingPrice: "",
   wholesalePrice: "",
@@ -109,6 +99,8 @@ const EMPTY_ADJ: AdjustmentFormState = {
 
 export default function Inventory() {
   const { can } = usePermissions();
+  const industry = useIndustry();
+  const categories = ["All", ...industry.categories];
   const [tab, setTab] = useState<TabType>("products");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
@@ -117,22 +109,36 @@ export default function Inventory() {
 
   const debouncedSearch = useDebounce(search, 400);
 
-  const productApiParams: Record<string, any> = {
+  const PAGE_SIZE = 12;
+  const productApiParams: Record<string, unknown> = {
     ...(debouncedSearch && { search: debouncedSearch }),
     ...(category !== "All" && { category }),
+    page,
+    per_page: PAGE_SIZE,
   };
 
-  const { data: apiProducts, isLoading: productsLoading } =
-    useProducts(productApiParams);
-  const { data: apiStock } = useStock();
+  const { data: productPage, isLoading: productsLoading } =
+    usePagedApiList<Product>("/products", "products-page", productApiParams);
+  const stockParams = {
+    ...(stockLocationFilter !== "all" && { location_id: stockLocationFilter }),
+    page,
+    per_page: PAGE_SIZE,
+  };
+  const { data: stockPage } = usePagedApiList<import("../../types").StockItem>("/stock", "stock-page", stockParams, true);
+  const { data: adjustmentPage } = usePagedApiList<{
+    id: number; productId: number; productName: string; locationId: number;
+    locationName: string; quantityBefore: number; quantityAfter: number;
+    quantityDelta: number; reason: string; date: string; adjustedBy: string;
+  }>("/stock-adjustments", "stock-adjustments-page", { page, per_page: PAGE_SIZE }, true);
+  const adjustments = adjustmentPage?.items ?? [];
   const { data: apiLocations } = useLocations();
   const createProductMut = useCreateProduct();
   const updateProductMut = useUpdateProduct();
   const deleteProductMut = useDeleteProduct();
   const updateStockMut = useUpdateStock();
 
-  const productList: Product[] = apiProducts ?? [];
-  const MOCK_STOCK = apiStock ?? [];
+  const productList: Product[] = productPage?.items ?? [];
+  const MOCK_STOCK = stockPage?.items ?? [];
   const MOCK_LOCATIONS = apiLocations ?? [];
   const [showFormModal, setShowFormModal] = useState(false);
   const [editProduct, setEditProduct] = useState<Product | null>(null);
@@ -140,21 +146,16 @@ export default function Inventory() {
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
+  const emptyProductForm = () => ({
+    ...EMPTY_FORM,
+    category: industry.categories[0] ?? "Other",
+    unit: industry.defaultUnit,
+  });
   const [saving, setSaving] = useState(false);
 
   const [showAdjModal, setShowAdjModal] = useState(false);
   const [adjForm, setAdjForm] = useState<AdjustmentFormState>(EMPTY_ADJ);
   const [adjSaving, setAdjSaving] = useState(false);
-  const [adjustments, setAdjustments] = useState<
-    (AdjustmentFormState & {
-      id: string;
-      date: string;
-      productName: string;
-      locationName: string;
-    })[]
-  >([]);
-
-  const PAGE_SIZE = 8;
 
   if (productsLoading)
     return (
@@ -164,11 +165,7 @@ export default function Inventory() {
     );
 
   const filteredProducts = productList;
-
-  const paginatedProducts = filteredProducts.slice(
-    (page - 1) * PAGE_SIZE,
-    page * PAGE_SIZE,
-  );
+  const paginatedProducts = productList;
 
   const handleExport = () => {
     if (tab === "products") {
@@ -189,7 +186,7 @@ export default function Inventory() {
     } else if (tab === "stock") {
       downloadCSV(
         "stock_levels.csv",
-        filteredStockWithProduct.map((s: any) => ({
+        filteredStockWithProduct.map((s) => ({
           Product: s.product?.name ?? "",
           SKU: s.product?.sku ?? "",
           Location: s.location?.name ?? "",
@@ -204,19 +201,19 @@ export default function Inventory() {
           Date: a.date,
           Product: a.productName,
           Location: a.locationName,
-          Type: a.type,
-          Quantity: a.quantity,
+          Type: a.quantityDelta < 0 ? "deduction" : "addition",
+          Quantity: Math.abs(a.quantityDelta),
           Reason: a.reason,
         })),
       );
     }
   };
 
-  const stockWithProduct = (MOCK_STOCK as any[]).map((s: any) => ({
+  const stockWithProduct = (MOCK_STOCK ).map((s) => ({
     ...s,
     product: s.product ?? productList.find((p) => p.id === s.productId),
     location:
-      s.location ?? MOCK_LOCATIONS.find((l: any) => l.id === s.locationId),
+      s.location ?? MOCK_LOCATIONS.find((l) => l.id === s.locationId),
   }));
 
   const filteredStockWithProduct =
@@ -231,13 +228,15 @@ export default function Inventory() {
   const lowStockItems = filteredStockWithProduct.filter(
     (s) => s.quantity <= (s.product?.reorderLevel ?? 0),
   );
-  const expiringItems = filteredStockWithProduct.filter(
-    (s) => s.expiryDate && (daysUntilExpiry(s.expiryDate) ?? 999) <= 90,
-  );
+  const expiringItems = industry.tracksExpiry
+    ? filteredStockWithProduct.filter(
+        (s) => s.expiryDate && (daysUntilExpiry(s.expiryDate) ?? 999) <= 90,
+      )
+    : [];
 
   const openAdd = () => {
     setEditProduct(null);
-    setForm(EMPTY_FORM);
+    setForm(emptyProductForm());
     setShowFormModal(true);
   };
 
@@ -295,7 +294,7 @@ export default function Inventory() {
       }
       setShowFormModal(false);
       setEditProduct(null);
-      setForm(EMPTY_FORM);
+      setForm(emptyProductForm());
     } finally {
       setSaving(false);
     }
@@ -312,13 +311,9 @@ export default function Inventory() {
   const handleAdjSave = async () => {
     if (!adjForm.productId || !adjForm.locationId || !adjForm.quantity) return;
     setAdjSaving(true);
-    const product = productList.find((p) => p.id === adjForm.productId);
-    const location = (MOCK_LOCATIONS as any[]).find(
-      (l) => l.id === adjForm.locationId,
-    );
     // Find stock item for this product+location and update
     const stockItem = MOCK_STOCK.find(
-      (s: any) =>
+      (s) =>
         s.productId === adjForm.productId &&
         s.locationId === adjForm.locationId,
     );
@@ -327,23 +322,13 @@ export default function Inventory() {
         adjForm.type === "deduction"
           ? -parseInt(adjForm.quantity)
           : parseInt(adjForm.quantity);
-      const newQty = Math.max(0, (stockItem as any).quantity + delta);
+      const newQty = Math.max(0, stockItem.quantity + delta);
       await updateStockMut.mutateAsync({
-        id: (stockItem as any).id,
+        id: stockItem.id,
         quantity: newQty,
         reason: adjForm.reason,
       });
     }
-    setAdjustments((prev) => [
-      {
-        ...adjForm,
-        id: String(Date.now()),
-        date: new Date().toISOString(),
-        productName: product?.name ?? "—",
-        locationName: location?.name ?? "—",
-      },
-      ...prev,
-    ]);
     setAdjSaving(false);
     setShowAdjModal(false);
     setAdjForm(EMPTY_ADJ);
@@ -399,7 +384,7 @@ export default function Inventory() {
         <span className="text-sm text-slate-600 font-mono">{v as string}</span>
       ),
     },
-    {
+    ...(industry.tracksExpiry ? [{
       key: "expiryDate",
       header: "Expiry",
       render: (v: unknown) => {
@@ -421,7 +406,7 @@ export default function Inventory() {
           </div>
         );
       },
-    },
+    }] : []),
     {
       key: "costPrice",
       header: "Cost Price",
@@ -465,10 +450,10 @@ export default function Inventory() {
       <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
         <div>
           <h2 className="text-xl font-bold text-slate-900">
-            Inventory Management
+            {industry.inventoryLabel} Management
           </h2>
           <p className="text-sm text-slate-500">
-            Manage products, stock levels and adjustments
+            Manage {industry.itemLabel.toLowerCase()}, stock levels and adjustments
           </p>
         </div>
         <div className="flex gap-2">
@@ -485,7 +470,7 @@ export default function Inventory() {
             onClick={openAdd}
             disabled={!can("inventory", "add")}
           >
-            Add Product
+            Add {getItemSingular(industry)}
           </Button>
         </div>
       </div>
@@ -511,7 +496,7 @@ export default function Inventory() {
               <Calendar size={18} className="text-red-600 shrink-0" />
               <div>
                 <p className="text-sm font-semibold text-red-800">
-                  {expiringItems.length} Products Expiring Soon
+                  {expiringItems.length} {industry.itemLabel} Expiring Soon
                 </p>
                 <p className="text-xs text-red-600">Within the next 90 days</p>
               </div>
@@ -524,8 +509,8 @@ export default function Inventory() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           {
-            label: "Total Products",
-            value: productList.length,
+            label: `Total ${industry.itemLabel}`,
+            value: productPage?.total ?? 0,
             icon: Package,
             color: "indigo",
           },
@@ -542,8 +527,8 @@ export default function Inventory() {
             color: "amber",
           },
           {
-            label: "Expiring",
-            value: expiringItems.length,
+            label: industry.tracksExpiry ? "Expiring Soon" : "Adjustments",
+            value: industry.tracksExpiry ? expiringItems.length : (adjustmentPage?.total ?? 0),
             icon: Calendar,
             color: "red",
           },
@@ -622,7 +607,7 @@ export default function Inventory() {
           <div className="flex gap-2 items-center">
             <Filter size={15} className="text-slate-400 shrink-0" />
             <div className="flex gap-1 flex-wrap">
-              {CATEGORIES.slice(0, 5).map((cat) => (
+              {categories.slice(0, 5).map((cat) => (
                 <button
                   key={cat}
                   onClick={() => {
@@ -659,10 +644,10 @@ export default function Inventory() {
                 <thead>
                   <tr className="border-b border-slate-100">
                     {[
-                      "Product",
+                      getItemSingular(industry),
                       "Category",
                       "SKU",
-                      "Form",
+                      ...(industry.hasDosageDetails ? ["Form"] : []),
                       "Cost Price",
                       "Sell Price",
                       "Reorder Lvl",
@@ -701,11 +686,11 @@ export default function Inventory() {
                           {product.sku}
                         </span>
                       </td>
-                      <td className="px-5 py-3.5">
-                        <span className="text-sm text-slate-600">
-                          {product.form}
-                        </span>
-                      </td>
+                      {industry.hasDosageDetails && (
+                        <td className="px-5 py-3.5">
+                          <span className="text-sm text-slate-600">{product.form}</span>
+                        </td>
+                      )}
                       <td className="px-5 py-3.5">
                         <span className="text-sm text-slate-700">
                           {formatCurrency(
@@ -756,7 +741,7 @@ export default function Inventory() {
               <Pagination
                 page={page}
                 pageSize={PAGE_SIZE}
-                total={filteredProducts.length}
+                total={productPage?.total ?? 0}
                 onChange={setPage}
               />
             </div>
@@ -775,7 +760,7 @@ export default function Inventory() {
                 className="h-8 rounded-lg border border-slate-200 bg-slate-50 px-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-100"
               >
                 <option value="all">All Locations</option>
-                {(MOCK_LOCATIONS as any[]).map((loc: any) => (
+                {(MOCK_LOCATIONS ).map((loc) => (
                   <option key={loc.id} value={String(loc.id)}>
                     {loc.name}
                   </option>
@@ -785,8 +770,11 @@ export default function Inventory() {
             <Table
               data={filteredStockWithProduct}
               columns={stockColumns as Parameters<typeof Table>[0]["columns"]}
-              keyExtractor={(r: any) => r.id}
+              keyExtractor={(r) => r.id}
             />
+            <div className="px-5 py-3 border-t border-slate-100">
+              <Pagination page={page} pageSize={PAGE_SIZE} total={stockPage?.total ?? 0} onChange={setPage} />
+            </div>
           </>
         )}
 
@@ -841,19 +829,15 @@ export default function Inventory() {
                         <td className="px-5 py-3.5">
                           <Badge
                             variant={
-                              adj.type === "addition"
-                                ? "success"
-                                : adj.type === "deduction"
-                                  ? "danger"
-                                  : "warning"
+                              adj.quantityDelta < 0 ? "danger" : "success"
                             }
                           >
-                            {adj.type}
+                            {adj.quantityDelta < 0 ? "deduction" : "addition"}
                           </Badge>
                         </td>
                         <td className="px-5 py-3.5 text-sm font-bold text-slate-900">
-                          {adj.type === "deduction" ? "-" : "+"}
-                          {adj.quantity}
+                          {adj.quantityDelta > 0 ? "+" : ""}
+                          {adj.quantityDelta}
                         </td>
                         <td className="px-5 py-3.5 text-sm text-slate-600">
                           {adj.reason || "—"}
@@ -867,6 +851,9 @@ export default function Inventory() {
                 </table>
               </div>
             )}
+            <div className="px-5 py-3 border-t border-slate-100">
+              <Pagination page={page} pageSize={PAGE_SIZE} total={adjustmentPage?.total ?? 0} onChange={setPage} />
+            </div>
           </>
         )}
       </Card>
@@ -877,7 +864,7 @@ export default function Inventory() {
         onClose={() => {
           setShowFormModal(false);
           setEditProduct(null);
-          setForm(EMPTY_FORM);
+          setForm(emptyProductForm());
         }}
         title={editProduct ? "Edit Product" : "Add New Product"}
         size="xl"
@@ -888,35 +875,37 @@ export default function Inventory() {
               onClick={() => {
                 setShowFormModal(false);
                 setEditProduct(null);
-                setForm(EMPTY_FORM);
+                setForm(emptyProductForm());
               }}
             >
               Cancel
             </Button>
             <Button onClick={handleSave} loading={saving}>
-              {editProduct ? "Save Changes" : "Add Product"}
+              {editProduct ? "Save Changes" : `Add ${getItemSingular(industry)}`}
             </Button>
           </div>
         }
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
-            label="Product Name *"
+            label={`${getItemSingular(industry)} Name *`}
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="e.g. Ibuprofen 400mg Tablets"
+            placeholder={industry.hasDosageDetails ? "e.g. Ibuprofen 400mg Tablets" : "e.g. Product name"}
           />
-          <Input
-            label="Generic Name"
-            value={form.genericName}
-            onChange={(e) => setForm({ ...form, genericName: e.target.value })}
-            placeholder="e.g. Ibuprofen"
-          />
+          {industry.hasDosageDetails && (
+            <Input
+              label="Generic Name"
+              value={form.genericName}
+              onChange={(e) => setForm({ ...form, genericName: e.target.value })}
+              placeholder="e.g. Ibuprofen"
+            />
+          )}
           <Combobox
             label="Category"
             value={form.category}
             onChange={(v) => setForm({ ...form, category: v })}
-            options={CATEGORIES.slice(1).map((c) => ({ value: c, label: c }))}
+            options={industry.categories.map((c) => ({ value: c, label: c }))}
             allowClear={false}
           />
           <Input
@@ -926,44 +915,32 @@ export default function Inventory() {
             placeholder="Auto-generated if blank"
           />
           <Input
-            label="Manufacturer"
+            label={industry.id === "electronics" ? "Brand / Manufacturer" : "Manufacturer"}
             value={form.manufacturer}
             onChange={(e) => setForm({ ...form, manufacturer: e.target.value })}
           />
-          <Combobox
-            label="Dosage Form"
-            value={form.form}
-            onChange={(v) => setForm({ ...form, form: v })}
-            options={[
-              "Tablet",
-              "Capsule",
-              "Syrup",
-              "Injection",
-              "Cream",
-              "Drops",
-              "Inhaler",
-            ].map((v) => ({ value: v, label: v }))}
-            allowClear={false}
-          />
-          <Input
-            label="Strength"
-            value={form.strength}
-            onChange={(e) => setForm({ ...form, strength: e.target.value })}
-            placeholder="e.g. 400mg"
-          />
+          {industry.hasDosageDetails && (
+            <>
+              <Combobox
+                label="Dosage Form"
+                value={form.form}
+                onChange={(v) => setForm({ ...form, form: v })}
+                options={["Tablet", "Capsule", "Syrup", "Injection", "Cream", "Drops", "Inhaler"].map((v) => ({ value: v, label: v }))}
+                allowClear={false}
+              />
+              <Input
+                label="Strength"
+                value={form.strength}
+                onChange={(e) => setForm({ ...form, strength: e.target.value })}
+                placeholder="e.g. 400mg"
+              />
+            </>
+          )}
           <Combobox
             label="Unit of Measure"
             value={form.unit}
             onChange={(v) => setForm({ ...form, unit: v })}
-            options={[
-              "Tablet",
-              "Capsule",
-              "Bottle",
-              "Pack",
-              "Vial",
-              "Tube",
-              "Sachet",
-            ].map((v) => ({ value: v, label: v }))}
+            options={industry.units.map((v) => ({ value: v, label: v }))}
             allowClear={false}
           />
           <Input
@@ -992,13 +969,13 @@ export default function Inventory() {
             value={form.reorderLevel}
             onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })}
           />
-          <Input
+          {industry.tracksExpiry && <Input
             label="Expiry Date"
             type="date"
             value={form.expiryDate}
             onChange={(e) => setForm({ ...form, expiryDate: e.target.value })}
-          />
-          <div className="col-span-full">
+          />}
+          {industry.hasPrescription && <div className="col-span-full">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -1012,7 +989,7 @@ export default function Inventory() {
                 Requires Prescription (POM)
               </span>
             </label>
-          </div>
+          </div>}
         </div>
       </Modal>
 
@@ -1043,11 +1020,9 @@ export default function Inventory() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               {[
-                ["Generic Name", detailProduct.genericName ?? "—"],
+                ...(industry.hasDosageDetails ? [["Generic Name", detailProduct.genericName ?? "—"], ["Dosage Form", detailProduct.form ?? "—"], ["Strength", detailProduct.strength ?? "—"]] : []),
+                [industry.id === "electronics" ? "Brand / Manufacturer" : "Manufacturer", detailProduct.manufacturer ?? "—"],
                 ["SKU", detailProduct.sku],
-                ["Dosage Form", detailProduct.form ?? "—"],
-                ["Strength", detailProduct.strength ?? "—"],
-                ["Manufacturer", detailProduct.manufacturer ?? "—"],
                 ["Unit", detailProduct.unit],
               ].map(([label, val]) => (
                 <div key={label} className="bg-slate-50 rounded-xl p-3">
@@ -1092,10 +1067,10 @@ export default function Inventory() {
                     "Max Stock Level",
                     String(detailProduct.maxStockLevel ?? "—"),
                   ],
-                  [
+                  ...(industry.hasPrescription ? [[
                     "Prescription Required",
                     detailProduct.requiresPrescription ? "Yes" : "No",
-                  ],
+                  ]] : []),
                 ].map(([label, val]) => (
                   <div key={label} className="flex justify-between text-sm">
                     <span className="text-slate-500">{label}</span>
@@ -1164,7 +1139,7 @@ export default function Inventory() {
             label="Location *"
             value={adjForm.locationId}
             onChange={(v) => setAdjForm({ ...adjForm, locationId: v })}
-            options={(MOCK_LOCATIONS as any[])
+            options={(MOCK_LOCATIONS )
               .filter((l) => l.isActive !== false)
               .map((l) => ({
                 value: String(l.id),

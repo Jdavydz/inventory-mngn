@@ -7,8 +7,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-class CreditNote extends Model {
+class CreditNote extends Model
+{
     use SoftDeletes;
+
     protected $fillable = [
         'credit_note_number',
         'sale_id',
@@ -23,6 +25,8 @@ class CreditNote extends Model {
         'reason',
         'notes',
         'status',
+        'restock',
+        'refund_method',
     ];
 
     protected $casts = [
@@ -31,25 +35,31 @@ class CreditNote extends Model {
         'discount' => 'float',
         'tax' => 'float',
         'total' => 'float',
+        'restock' => 'boolean',
     ];
 
-    public function sale(): BelongsTo {
-        return $this->belongsTo( Sale::class );
+    public function sale(): BelongsTo
+    {
+        return $this->belongsTo(Sale::class);
     }
 
-    public function customer(): BelongsTo {
-        return $this->belongsTo( Customer::class );
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
     }
 
-    public function location(): BelongsTo {
-        return $this->belongsTo( Location::class );
+    public function location(): BelongsTo
+    {
+        return $this->belongsTo(Location::class);
     }
 
-    public function issuedBy(): BelongsTo {
-        return $this->belongsTo( User::class, 'issued_by_id' );
+    public function issuedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'issued_by_id');
     }
 
-    public function items(): HasMany {
-        return $this->hasMany( CreditNoteItem::class );
+    public function items(): HasMany
+    {
+        return $this->hasMany(CreditNoteItem::class);
     }
 }

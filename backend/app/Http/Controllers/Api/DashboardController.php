@@ -24,30 +24,50 @@ class DashboardController extends Controller
         $thisMonth = now()->startOfMonth();
         $lastMonth = now()->subMonth()->startOfMonth();
         $lastMonthEnd = now()->subMonth()->endOfMonth();
+        $isLocationScoped = ! $request->user()->hasFullAccess();
+        $locationId = $isLocationScoped ? $request->user()->location_id : null;
+        $salesQuery = Sale::query();
+        $stockQuery = StockItem::query();
+        $expenseQuery = Expense::query();
+        $cashQuery = CashTransaction::query();
+        $purchaseQuery = Purchase::query();
+        if ($isLocationScoped && $locationId === null) {
+            $salesQuery->whereRaw('1 = 0');
+            $stockQuery->whereRaw('1 = 0');
+            $expenseQuery->whereRaw('1 = 0');
+            $cashQuery->whereRaw('1 = 0');
+            $purchaseQuery->whereRaw('1 = 0');
+        } elseif ($locationId !== null) {
+            $salesQuery->where('location_id', $locationId);
+            $stockQuery->where('location_id', $locationId);
+            $expenseQuery->where('location_id', $locationId);
+            $cashQuery->where('location_id', $locationId);
+            $purchaseQuery->where('location_id', $locationId);
+        }
 
         // Revenue
-        $totalRevenue = Sale::where('status', 'completed')->sum('total');
-        $monthRevenue = Sale::where('status', 'completed')
+        $totalRevenue = (clone $salesQuery)->where('status', 'completed')->sum('total');
+        $monthRevenue = (clone $salesQuery)->where('status', 'completed')
             ->whereBetween('created_at', [$thisMonth, now()])
             ->sum('total');
-        $lastMonthRevenue = Sale::where('status', 'completed')
+        $lastMonthRevenue = (clone $salesQuery)->where('status', 'completed')
             ->whereBetween('created_at', [$lastMonth, $lastMonthEnd])
             ->sum('total');
 
         // Orders / Sales
-        $totalOrders = Sale::where('status', 'completed')->count();
-        $monthOrders = Sale::where('status', 'completed')
+        $totalOrders = (clone $salesQuery)->where('status', 'completed')->count();
+        $monthOrders = (clone $salesQuery)->where('status', 'completed')
             ->whereBetween('created_at', [$thisMonth, now()])
             ->count();
 
         // Products
         $totalProducts = Product::where('is_active', true)->count();
-        $lowStock = StockItem::whereHas('product', function ($q) {
+        $lowStock = (clone $stockQuery)->whereHas('product', function ($q) {
             $q->whereRaw('stock_items.quantity <= products.reorder_level');
         })->distinct('product_id')->count('product_id');
 
         // Expiring soon (within 30 days)
-        $expiringSoon = StockItem::whereNotNull('expiry_date')
+        $expiringSoon = (clone $stockQuery)->whereNotNull('expiry_date')
             ->where('expiry_date', '<=', now()->addDays(30))
             ->where('expiry_date', '>', now())
             ->where('quantity', '>', 0)
@@ -58,21 +78,23 @@ class DashboardController extends Controller
         $newCustomersThisMonth = Customer::whereBetween('created_at', [$thisMonth, now()])->count();
 
         // Expenses
-        $monthExpenses = Expense::whereBetween('date', [$thisMonth->toDateString(), $today])->sum('amount');
+        $monthExpenses = (clone $expenseQuery)->whereBetween('date', [$thisMonth->toDateString(), $today])->sum('amount');
 
         // Cash balance
-        $inflows = CashTransaction::whereIn('type', ['sale', 'deposit', 'customer_receipt'])->sum('amount');
-        $outflows = CashTransaction::whereIn('type', ['purchase', 'expense', 'salary', 'logistics', 'withdrawal', 'miscellaneous', 'supplier_payment'])->sum('amount');
+        $inflows = (clone $cashQuery)->whereIn('type', ['sale', 'deposit', 'customer_receipt'])->sum('amount');
+        $outflows = (clone $cashQuery)->whereIn('type', ['purchase', 'expense', 'salary', 'logistics', 'withdrawal', 'miscellaneous', 'supplier_payment', 'customer_refund'])->sum('amount');
         $cashBalance = $inflows - $outflows;
 
         // Pending purchases
-        $pendingPurchases = Purchase::where('status', 'pending')->count();
+        $pendingPurchases = (clone $purchaseQuery)->where('status', 'pending')->count();
 
         // Top products by sales
         $topProducts = DB::table('sale_items')
             ->join('products', 'sale_items.product_id', '=', 'products.id')
             ->join('sales', 'sale_items.sale_id', '=', 'sales.id')
             ->where('sales.status', 'completed')
+            ->when($isLocationScoped && $locationId === null, fn ($query) => $query->whereRaw('1 = 0'))
+            ->when($locationId !== null, fn ($query) => $query->where('sales.location_id', $locationId))
             ->select('products.name', DB::raw('SUM(sale_items.quantity) as total_qty'), DB::raw('SUM(sale_items.total) as total_revenue'))
             ->groupBy('products.id', 'products.name')
             ->orderByDesc('total_revenue')
@@ -83,7 +105,7 @@ class DashboardController extends Controller
         $revenueTrend = [];
         for ($i = 5; $i >= 0; $i--) {
             $month = now()->subMonths($i);
-            $revenue = Sale::where('status', 'completed')
+            $revenue = (clone $salesQuery)->where('status', 'completed')
                 ->whereYear('created_at', $month->year)
                 ->whereMonth('created_at', $month->month)
                 ->sum('total');

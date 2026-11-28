@@ -14,6 +14,7 @@ import {
 import { cn, getInitials, formatDateTime } from "../../utils/helpers";
 import { useAuth } from "../../context/AuthContext";
 import { useDashboardStats } from "../../hooks/useApi";
+import { useIndustry } from "../../hooks/useIndustry";
 
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "Dashboard",
@@ -28,6 +29,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/reports": "Reports & Analytics",
   "/users": "User Management",
   "/settings": "Settings",
+  "/accounting": "Accounting",
 };
 
 interface TopBarProps {
@@ -43,50 +45,65 @@ export function TopBar({
 }: TopBarProps) {
   const { user, logout } = useAuth();
   const { data: statsData } = useDashboardStats();
+  const industry = useIndustry();
   const location = useLocation();
   const navigate = useNavigate();
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+  const lowStock = statsData?.lowStock ?? 0;
+  const expiringSoon = statsData?.expiringSoon ?? 0;
+  const pendingPurchases = statsData?.pendingPurchases ?? 0;
 
   const notifications = [
-    ...(statsData?.lowStock > 0
+    ...(lowStock > 0
       ? [
           {
             id: 1,
             type: "warning",
             title: "Low Stock Alert",
-            desc: `${statsData.lowStock} item${statsData.lowStock === 1 ? "" : "s"} below reorder level`,
+            desc: `${lowStock} item${lowStock === 1 ? "" : "s"} below reorder level`,
           },
         ]
       : []),
-    ...(statsData?.expiringSoon > 0
+    ...(expiringSoon > 0
       ? [
           {
             id: 2,
             type: "danger",
             title: "Expiry Alert",
-            desc: `${statsData.expiringSoon} item${statsData.expiringSoon === 1 ? "" : "s"} expiring soon`,
+            desc: `${expiringSoon} item${expiringSoon === 1 ? "" : "s"} expiring soon`,
           },
         ]
       : []),
-    ...(statsData?.pendingPurchases > 0
+    ...(pendingPurchases > 0
       ? [
           {
             id: 3,
             type: "info",
             title: "Pending Purchases",
-            desc: `${statsData.pendingPurchases} purchase order${statsData.pendingPurchases === 1 ? "" : "s"} awaiting processing`,
+            desc: `${pendingPurchases} purchase order${pendingPurchases === 1 ? "" : "s"} awaiting processing`,
           },
         ]
       : []),
   ];
 
-  const title =
+  const routeTitle =
     Object.entries(PAGE_TITLES).find(([k]) =>
       location.pathname.startsWith(k),
     )?.[1] ?? "Inventory";
+  const title = location.pathname.startsWith("/inventory")
+    ? industry.inventoryLabel
+    : location.pathname.startsWith("/sales")
+      ? industry.saleLabel
+      : location.pathname.startsWith("/purchases")
+        ? industry.purchaseLabel
+        : location.pathname.startsWith("/customers")
+          ? industry.customerLabel
+          : location.pathname.startsWith("/suppliers")
+            ? industry.supplierLabel
+            : routeTitle;
   const unread = notifications.length;
   const now = formatDateTime(new Date().toISOString());
 
@@ -109,7 +126,7 @@ export function TopBar({
   };
 
   return (
-    <header className="h-16 bg-white border-b border-slate-100 flex items-center gap-4 px-4 lg:px-6 shrink-0">
+    <header className="h-16 bg-[#fbfdfc] border-b border-slate-200 flex items-center gap-4 px-4 lg:px-6 shrink-0">
       {/* Mobile menu button */}
       <button
         onClick={onMobileMenuOpen}

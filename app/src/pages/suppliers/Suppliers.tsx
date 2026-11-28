@@ -18,18 +18,18 @@ import { Modal } from "../../components/ui/Modal";
 import { Input, Textarea } from "../../components/ui/Input";
 import { Drawer } from "../../components/ui/Drawer";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { Pagination } from "../../components/ui/Table";
 import { getInitials, downloadCSV } from "../../utils/helpers";
 import {
-  useSuppliers,
+  usePagedApiList,
   useCreateSupplier,
   useUpdateSupplier,
   useDeleteSupplier,
 } from "../../hooks/useApi";
 import { useDebounce } from "../../hooks/useDebounce";
-import {
-  DateRangePicker,
-  getDefaultRange,
-} from "../../components/ui/DateRangePicker";
+import { useIndustry } from "../../hooks/useIndustry";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { getDefaultRange } from "../../utils/dateRange";
 import type { DateRange } from "../../components/ui/DateRangePicker";
 import { usePermissions } from "../../hooks/usePermissions";
 import type { Supplier } from "../../types";
@@ -62,6 +62,7 @@ function StarRating({ rating }: { rating: number }) {
 }
 
 export default function Suppliers() {
+  const industry = useIndustry();
   const { can } = usePermissions();
   const [search, setSearch] = useState("");
   const [dateRange, setDateRange] = useState<DateRange>(getDefaultRange);
@@ -72,16 +73,21 @@ export default function Suppliers() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState<Partial<Supplier>>({ ...EMPTY });
+  const [page, setPage] = useState(1);
+  const pageSize = 12;
 
   const debouncedSearch = useDebounce(search, 400);
 
-  const apiParams: Record<string, any> = {
+  const apiParams: Record<string, unknown> = {
     ...(debouncedSearch && { search: debouncedSearch }),
     from_date: dateRange.from,
     to_date: dateRange.to,
+    page,
+    per_page: pageSize,
   };
 
-  const { data: suppliers = [], isLoading } = useSuppliers(apiParams);
+  const { data: supplierPage, isLoading } = usePagedApiList<Supplier>("/suppliers", "suppliers-page", apiParams);
+  const suppliers = supplierPage?.items ?? [];
   const createMut = useCreateSupplier();
   const updateMut = useUpdateSupplier();
   const deleteMut = useDeleteSupplier();
@@ -93,7 +99,7 @@ export default function Suppliers() {
       </div>
     );
 
-  const filtered = suppliers as Supplier[];
+  const filtered = suppliers;
 
   function handleExport() {
     downloadCSV(
@@ -147,9 +153,9 @@ export default function Suppliers() {
     <div className="flex flex-col gap-5 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Suppliers</h2>
+          <h2 className="text-xl font-bold text-slate-900">{industry.supplierLabel}</h2>
           <p className="text-sm text-slate-500">
-            Manage your pharmaceutical suppliers
+            Manage your {industry.supplierLabel.toLowerCase()} and purchasing contacts
           </p>
         </div>
         <div className="flex gap-2">
@@ -173,19 +179,19 @@ export default function Suppliers() {
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: "Total Suppliers", value: suppliers.length },
+          { label: "Total Suppliers", value: supplierPage?.total ?? 0 },
           {
             label: "Active",
-            value: suppliers.filter((s: any) => s.isActive !== false).length,
+            value: supplierPage?.summary.activeCount ?? 0,
           },
           {
             label: "Top Rated (5★)",
-            value: suppliers.filter((s: any) => (s.rating ?? 0) >= 5).length,
+            value: supplierPage?.summary.topRatedCount ?? 0,
           },
           {
             label: "Avg Rating",
-            value: suppliers.length
-              ? `${(suppliers.reduce((a: any, s: any) => a + (s.rating ?? 0), 0) / suppliers.length).toFixed(1)}★`
+            value: supplierPage?.total
+              ? `${(supplierPage.summary.averageRating ?? 0).toFixed(1)}★`
               : "—",
           },
         ].map((s) => (
@@ -209,11 +215,11 @@ export default function Suppliers() {
             type="text"
             placeholder="Search suppliers..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="w-full pl-9 pr-3 h-9 rounded-xl bg-white border border-slate-200 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
           />
         </div>
-        <DateRangePicker value={dateRange} onChange={setDateRange} />
+        <DateRangePicker value={dateRange} onChange={(range) => { setDateRange(range); setPage(1); }} />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -278,6 +284,8 @@ export default function Suppliers() {
           </Card>
         ))}
       </div>
+
+      <Pagination page={page} pageSize={pageSize} total={supplierPage?.total ?? 0} onChange={setPage} />
 
       <Drawer
         isOpen={!!detailItem}

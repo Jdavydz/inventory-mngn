@@ -1,3 +1,4 @@
+import { getApiErrorDetails } from "../../utils/apiErrors";
 import { useState } from "react";
 import {
   Plus,
@@ -18,14 +19,14 @@ import { Button } from "../../components/ui/Button";
 import { StatusBadge } from "../../components/ui/Badge";
 import { Modal } from "../../components/ui/Modal";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { useToast } from "../../components/ui/Toast";
+import { useToast } from "../../hooks/useToast";
 import { Input } from "../../components/ui/Input";
 import { Combobox } from "../../components/ui/Combobox";
 import { Pagination } from "../../components/ui/Table";
 import { Drawer } from "../../components/ui/Drawer";
 import { formatCurrency, formatDate, downloadCSV } from "../../utils/helpers";
 import {
-  usePurchases,
+  usePagedApiList,
   useSuppliers,
   useProducts,
   useLocations,
@@ -34,10 +35,9 @@ import {
   useDeletePurchase,
 } from "../../hooks/useApi";
 import { useDebounce } from "../../hooks/useDebounce";
-import {
-  DateRangePicker,
-  getDefaultRange,
-} from "../../components/ui/DateRangePicker";
+import { useIndustry } from "../../hooks/useIndustry";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { getDefaultRange } from "../../utils/dateRange";
 import type { DateRange } from "../../components/ui/DateRangePicker";
 import { usePermissions } from "../../hooks/usePermissions";
 import type { Purchase, PurchaseStatus } from "../../types";
@@ -50,6 +50,7 @@ interface PItem {
 const EMPTY_ITEM: PItem = { productId: "", quantity: "", unitCost: "" };
 
 export default function Purchases() {
+  const industry = useIndustry();
   const { can } = usePermissions();
   const currentUser = useAuthStore((s) => s.user);
   const toast = useToast();
@@ -71,19 +72,23 @@ export default function Purchases() {
     expectedDate: "",
   });
   const [pItems, setPItems] = useState<PItem[]>([{ ...EMPTY_ITEM }]);
+  const [receivedQuantities, setReceivedQuantities] = useState<Record<string, number>>({});
   const [deleteTarget, setDeleteTarget] = useState<Purchase | null>(null);
   const PAGE_SIZE = 8;
 
   const debouncedSearch = useDebounce(search, 400);
 
-  const apiParams: Record<string, any> = {
+  const apiParams: Record<string, unknown> = {
     ...(debouncedSearch && { search: debouncedSearch }),
     ...(statusFilter !== "all" && { status: statusFilter }),
     from_date: dateRange.from,
     to_date: dateRange.to,
+    page,
+    per_page: PAGE_SIZE,
   };
 
-  const { data: orders = [], isLoading } = usePurchases(apiParams);
+  const { data: purchasePage, isLoading } = usePagedApiList<Purchase>("/purchases", "purchases-page", apiParams, true);
+  const orders = purchasePage?.items ?? [];
   const { data: MOCK_SUPPLIERS = [] } = useSuppliers();
   const { data: MOCK_PRODUCTS = [] } = useProducts();
   const { data: MOCK_LOCATIONS = [] } = useLocations();
@@ -102,9 +107,9 @@ export default function Purchases() {
         setDetailPO(null);
         setDeleteTarget(null);
       },
-      onError: (error: any) => {
+      onError: (error) => {
         const msg =
-          error?.response?.data?.message ??
+          getApiErrorDetails(error).message ??
           error?.message ??
           "Failed to delete purchase";
         toast.error(msg);
@@ -120,19 +125,42 @@ export default function Purchases() {
       </div>
     );
 
-  const filtered = (orders as Purchase[]).filter((o) => {
-    const ms =
-      !search ||
-      o.poNumber.toLowerCase().includes(search.toLowerCase()) ||
-      (o.supplier?.name ?? "").toLowerCase().includes(search.toLowerCase());
-    const mst = statusFilter === "all" || o.status === statusFilter;
-    return ms && mst;
-  });
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const filtered = orders;
+  const paginated = filtered;
 
   const updateStatus = async (id: string, status: PurchaseStatus) => {
     await updatePurchaseMut.mutateAsync({ id, status });
     if (detailPO && detailPO.id === id) setDetailPO({ ...detailPO, status });
+  };
+
+  const savePartialReceipt = async () => {
+    if (!detailPO) return;
+    const quantities = Object.fromEntries(
+      detailPO.items.map((item) => [
+        item.id,
+        receivedQuantities[item.id] ?? item.receivedQuantity ?? 0,
+      ]),
+    );
+    try {
+      await updatePurchaseMut.mutateAsync({
+        id: detailPO.id,
+        receivedQuantities: quantities,
+      });
+      const updatedItems = detailPO.items.map((item) => ({
+        ...item,
+        receivedQuantity: quantities[item.id],
+      }));
+      const fullyReceived = updatedItems.every((item) => item.receivedQuantity >= item.quantity);
+      const anyReceived = updatedItems.some((item) => item.receivedQuantity > 0);
+      setDetailPO({
+        ...detailPO,
+        items: updatedItems,
+        status: fullyReceived ? "received" : anyReceived ? "partial" : "pending",
+      });
+      toast.success("Received quantities saved and stock updated.");
+    } catch (error) {
+      toast.error(getApiErrorDetails(error).message ?? "Could not save received quantities.");
+    }
   };
 
   const handleCreate = async () => {
@@ -178,21 +206,17 @@ export default function Purchases() {
     );
   };
 
-  const pendingCount = orders.filter((o: any) => o.status === "pending").length;
-  const receivedCount = orders.filter(
-    (o: any) => o.status === "received",
-  ).length;
-  const totalSpend = orders
-    .filter((o: any) => o.status === "received")
-    .reduce((a: any, o: any) => a + o.total, 0);
+  const pendingCount = purchasePage?.summary.pendingCount ?? 0;
+  const receivedCount = purchasePage?.summary.receivedCount ?? 0;
+  const totalSpend = purchasePage?.summary.receivedSpend ?? 0;
 
   return (
     <div className="flex flex-col gap-5 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Purchase Orders</h2>
+          <h2 className="text-xl font-bold text-slate-900">{industry.purchaseLabel}</h2>
           <p className="text-sm text-slate-500">
-            Manage supplier purchase orders
+            Manage {industry.supplierLabel.toLowerCase()} and restock your business
           </p>
         </div>
         <Button
@@ -396,7 +420,7 @@ export default function Purchases() {
           <Pagination
             page={page}
             pageSize={PAGE_SIZE}
-            total={filtered.length}
+            total={purchasePage?.total ?? 0}
             onChange={setPage}
           />
         </div>
@@ -483,6 +507,9 @@ export default function Purchases() {
                         Qty
                       </th>
                       <th className="px-3 py-2 text-right text-xs text-slate-400 font-semibold">
+                        Received
+                      </th>
+                      <th className="px-3 py-2 text-right text-xs text-slate-400 font-semibold">
                         Unit Cost
                       </th>
                       <th className="px-3 py-2 text-right text-xs text-slate-400 font-semibold">
@@ -502,6 +529,23 @@ export default function Purchases() {
                         <td className="px-3 py-2.5 text-right text-slate-700">
                           {item.quantity}
                         </td>
+                        <td className="px-3 py-2.5 text-right">
+                          {(detailPO.status === "pending" || detailPO.status === "partial") ? (
+                            <Input
+                              type="number"
+                              min={item.receivedQuantity ?? 0}
+                              max={item.quantity}
+                              value={receivedQuantities[item.id] ?? item.receivedQuantity ?? 0}
+                              onChange={(event) => setReceivedQuantities((current) => ({
+                                ...current,
+                                [item.id]: Math.min(item.quantity, Math.max(item.receivedQuantity ?? 0, Number(event.target.value))),
+                              }))}
+                              className="ml-auto w-20 text-right"
+                            />
+                          ) : (
+                            <span className="text-slate-700">{item.receivedQuantity ?? item.quantity}</span>
+                          )}
+                        </td>
                         <td className="px-3 py-2.5 text-right text-slate-700">
                           {formatCurrency(item.unitCost)}
                         </td>
@@ -513,6 +557,16 @@ export default function Purchases() {
                   </tbody>
                 </table>
               </div>
+              {(detailPO.status === "pending" || detailPO.status === "partial") && (
+                <Button
+                  className="mt-3"
+                  variant="outline"
+                  onClick={savePartialReceipt}
+                  disabled={updatePurchaseMut.isPending}
+                >
+                  {updatePurchaseMut.isPending ? "Saving receipt…" : "Save received quantities"}
+                </Button>
+              )}
             </div>
           </div>
         )}
@@ -549,7 +603,7 @@ export default function Purchases() {
               value={form.supplierId}
               onChange={(v) => setForm({ ...form, supplierId: v })}
               options={[
-                ...MOCK_SUPPLIERS.map((s: any) => ({
+                ...MOCK_SUPPLIERS.map((s) => ({
                   value: s.id,
                   label: s.name,
                 })),
@@ -563,12 +617,12 @@ export default function Purchases() {
               disabled={isScoped}
               options={
                 isScoped
-                  ? (MOCK_LOCATIONS as any[])
+                  ? (MOCK_LOCATIONS )
                       .filter(
                         (l) => String(l.id) === String(currentUser!.locationId),
                       )
                       .map((l) => ({ value: String(l.id), label: l.name }))
-                  : (MOCK_LOCATIONS as any[])
+                  : (MOCK_LOCATIONS )
                       .filter((l) => l.isActive !== false)
                       .map((l) => ({
                         value: String(l.id),
@@ -615,7 +669,7 @@ export default function Purchases() {
                         ),
                       )
                     }
-                    options={MOCK_PRODUCTS.map((p: any) => ({
+                    options={MOCK_PRODUCTS.map((p) => ({
                       value: p.id,
                       label: p.name,
                     }))}

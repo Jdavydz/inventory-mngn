@@ -21,18 +21,18 @@ import { Modal } from "../../components/ui/Modal";
 import { Input, Select } from "../../components/ui/Input";
 import { Drawer } from "../../components/ui/Drawer";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { Pagination } from "../../components/ui/Table";
 import { formatCurrency, getInitials, downloadCSV } from "../../utils/helpers";
 import {
-  useCustomers,
+  usePagedApiList,
   useCreateCustomer,
   useUpdateCustomer,
   useDeleteCustomer,
 } from "../../hooks/useApi";
 import { useDebounce } from "../../hooks/useDebounce";
-import {
-  DateRangePicker,
-  getDefaultRange,
-} from "../../components/ui/DateRangePicker";
+import { useIndustry } from "../../hooks/useIndustry";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { getDefaultRange } from "../../utils/dateRange";
 import type { DateRange } from "../../components/ui/DateRangePicker";
 import { usePermissions } from "../../hooks/usePermissions";
 import type { Customer } from "../../types";
@@ -47,6 +47,7 @@ const EMPTY: Partial<Customer> = {
 };
 
 export default function Customers() {
+  const industry = useIndustry();
   const { can } = usePermissions();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -58,17 +59,22 @@ export default function Customers() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState<Partial<Customer>>({ ...EMPTY });
+  const [page, setPage] = useState(1);
+  const pageSize = 12;
 
   const debouncedSearch = useDebounce(search, 400);
 
-  const apiParams: Record<string, any> = {
+  const apiParams: Record<string, unknown> = {
     ...(debouncedSearch && { search: debouncedSearch }),
     ...(typeFilter !== "all" && { type: typeFilter }),
     from_date: dateRange.from,
     to_date: dateRange.to,
+    page,
+    per_page: pageSize,
   };
 
-  const { data: customers = [], isLoading } = useCustomers(apiParams);
+  const { data: customerPage, isLoading } = usePagedApiList<Customer>("/customers", "customers-page", apiParams);
+  const customers = customerPage?.items ?? [];
   const createMut = useCreateCustomer();
   const updateMut = useUpdateCustomer();
   const deleteMut = useDeleteCustomer();
@@ -80,7 +86,7 @@ export default function Customers() {
       </div>
     );
 
-  const filtered = customers as Customer[];
+  const filtered = customers;
 
   function handleExport() {
     downloadCSV(
@@ -131,15 +137,16 @@ export default function Customers() {
     setDeleteTarget(null);
   };
 
-  const wholesaleCount = filtered.filter((c) => c.type === "wholesale").length;
+  const wholesaleCount = customerPage?.summary.wholesaleCount ?? filtered.filter((c) => c.type === "wholesale").length;
+  const retailCount = customerPage?.summary.retailCount ?? filtered.length - wholesaleCount;
 
   return (
     <div className="flex flex-col gap-5 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Customers</h2>
+          <h2 className="text-xl font-bold text-slate-900">{industry.customerLabel}</h2>
           <p className="text-sm text-slate-500">
-            Manage retail and wholesale customers
+            Manage your {industry.customerLabel.toLowerCase()} and their activity
           </p>
         </div>
         <div className="flex gap-2">
@@ -165,7 +172,7 @@ export default function Customers() {
         {[
           {
             label: "Total Customers",
-            value: customers.length,
+            value: customerPage?.total ?? 0,
             icon: Users,
             color: "indigo",
           },
@@ -177,7 +184,7 @@ export default function Customers() {
           },
           {
             label: "Retail",
-            value: customers.length - wholesaleCount,
+            value: retailCount,
             icon: CreditCard,
             color: "emerald",
           },
@@ -218,20 +225,20 @@ export default function Customers() {
             type="text"
             placeholder="Search customers..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="w-full pl-9 pr-3 h-9 rounded-xl bg-white border border-slate-200 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
           />
         </div>
         {["all", "retail", "wholesale"].map((t) => (
           <button
             key={t}
-            onClick={() => setTypeFilter(t)}
+            onClick={() => { setTypeFilter(t); setPage(1); }}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${typeFilter === t ? "bg-indigo-600 text-white" : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"}`}
           >
             {t}
           </button>
         ))}
-        <DateRangePicker value={dateRange} onChange={setDateRange} />
+        <DateRangePicker value={dateRange} onChange={(range) => { setDateRange(range); setPage(1); }} />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -309,6 +316,8 @@ export default function Customers() {
           </Card>
         ))}
       </div>
+
+      <Pagination page={page} pageSize={pageSize} total={customerPage?.total ?? 0} onChange={setPage} />
 
       <Drawer
         isOpen={!!detailItem}

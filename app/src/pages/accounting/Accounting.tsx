@@ -1,3 +1,4 @@
+import { getApiErrorDetails } from "../../utils/apiErrors";
 import { useState } from "react";
 import {
   ArrowDownUp,
@@ -17,11 +18,10 @@ import { Button } from "../../components/ui/Button";
 import { Input, Select, Textarea } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { useToast } from "../../components/ui/Toast";
-import {
-  DateRangePicker,
-  getDefaultRange,
-} from "../../components/ui/DateRangePicker";
+import { Pagination } from "../../components/ui/Table";
+import { useToast } from "../../hooks/useToast";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { getDefaultRange } from "../../utils/dateRange";
 import {
   useAccounts,
   useAccountingOverview,
@@ -29,18 +29,24 @@ import {
   useCreateAccount,
   useCreateJournalEntry,
   useCreateSupplierPayment,
-  useCustomerReceipts,
-  useJournalEntries,
   useLocations,
   useCustomers,
-  useSupplierPayments,
   useSuppliers,
   useUpdateAccount,
   useUpdateJournalEntry,
   useDeleteCustomerReceipt,
   useDeleteSupplierPayment,
+  useAccountingPeriods,
+  usePendingApprovals,
+  useApproveDocument,
+  useClosePeriod,
+  useReopenPeriod,
+  useLockPeriod,
+  useUnlockPeriod,
+  usePagedApiList,
 } from "../../hooks/useApi";
 import { usePermissions } from "../../hooks/usePermissions";
+import AccountingNotes from "./AccountingNotes";
 import { formatCurrency, formatDate } from "../../utils/helpers";
 import type {
   Account,
@@ -56,7 +62,7 @@ import type {
   Customer,
 } from "../../types";
 
-type TabKey = "overview" | "accounts" | "journal" | "settlements";
+type TabKey = "overview" | "accounts" | "journal" | "settlements" | "controls" | "notes";
 
 type SettlementPaymentMethod = Exclude<PaymentMethod, "credit">;
 
@@ -225,7 +231,18 @@ function SectionTable({
 export default function Accounting() {
   const { can } = usePermissions();
   const toast = useToast();
+  const { data: periods = [] } = useAccountingPeriods();
+  const { data: pendingApprovals = [] } = usePendingApprovals();
+  const approveDocument = useApproveDocument();
+  const closePeriod = useClosePeriod();
+  const reopenPeriod = useReopenPeriod();
+  const lockPeriod = useLockPeriod();
+  const unlockPeriod = useUnlockPeriod();
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
+  const [journalPage, setJournalPage] = useState(1);
+  const [receiptPage, setReceiptPage] = useState(1);
+  const [paymentPage, setPaymentPage] = useState(1);
+  const PAGE_SIZE = 10;
   const [dateRange, setDateRange] = useState(getDefaultRange);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showEntryModal, setShowEntryModal] = useState(false);
@@ -258,9 +275,15 @@ export default function Accounting() {
   const { data: locations = [] } = useLocations();
   const { data: customers = [] } = useCustomers();
   const { data: suppliers = [] } = useSuppliers();
-  const { data: journalEntries = [] } = useJournalEntries(params);
-  const { data: customerReceipts = [] } = useCustomerReceipts(params);
-  const { data: supplierPayments = [] } = useSupplierPayments(params);
+  const journalParams = { ...params, page: journalPage, per_page: PAGE_SIZE };
+  const receiptParams = { ...params, page: receiptPage, per_page: PAGE_SIZE };
+  const paymentParams = { ...params, page: paymentPage, per_page: PAGE_SIZE };
+  const journalPageData = usePagedApiList<JournalEntry>("/accounting/journal-entries", "journal-entries-page", journalParams);
+  const receiptPageData = usePagedApiList<CustomerReceipt>("/accounting/customer-receipts", "customer-receipts-page", receiptParams);
+  const paymentPageData = usePagedApiList<SupplierPayment>("/accounting/supplier-payments", "supplier-payments-page", paymentParams);
+  const journalEntries = journalPageData.data?.items ?? [];
+  const customerReceipts = receiptPageData.data?.items ?? [];
+  const supplierPayments = paymentPageData.data?.items ?? [];
   const { data: overview } = useAccountingOverview(params);
   const createAccountMut = useCreateAccount();
   const updateAccountMut = useUpdateAccount();
@@ -387,9 +410,9 @@ export default function Accounting() {
     if (!deleteReceiptTarget) return;
     deleteCustomerReceiptMut.mutate(deleteReceiptTarget.id, {
       onSuccess: () => setDeleteReceiptTarget(null),
-      onError: (error: any) => {
+      onError: (error) => {
         const msg =
-          error?.response?.data?.message ??
+          getApiErrorDetails(error).message ??
           error?.message ??
           "Failed to delete receipt";
         toast.error(msg);
@@ -406,9 +429,9 @@ export default function Accounting() {
     if (!deletePaymentTarget) return;
     deleteSupplierPaymentMut.mutate(deletePaymentTarget.id, {
       onSuccess: () => setDeletePaymentTarget(null),
-      onError: (error: any) => {
+      onError: (error) => {
         const msg =
-          error?.response?.data?.message ??
+          getApiErrorDetails(error).message ??
           error?.message ??
           "Failed to delete payment";
         toast.error(msg);
@@ -548,7 +571,12 @@ export default function Accounting() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <DateRangePicker value={dateRange} onChange={setDateRange} />
+          <DateRangePicker value={dateRange} onChange={(range) => {
+            setDateRange(range);
+            setJournalPage(1);
+            setReceiptPage(1);
+            setPaymentPage(1);
+          }} />
           <Button
             variant="outline"
             icon={<Wallet size={16} />}
@@ -619,6 +647,8 @@ export default function Accounting() {
           { key: "accounts", label: "Chart of Accounts" },
           { key: "journal", label: "Journal Entries" },
           { key: "settlements", label: "Settlements" },
+          { key: "controls", label: "Controls & Approvals" },
+          { key: "notes", label: "Credit & Debit Notes" },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -830,6 +860,63 @@ export default function Accounting() {
         </div>
       )}
 
+      {activeTab === "controls" && (
+        <div className="grid gap-5 xl:grid-cols-2">
+          <Card>
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h3 className="font-semibold text-slate-900">Pending approvals</h3>
+                <p className="text-sm text-slate-500">Review documents awaiting posting.</p>
+              </div>
+              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">{pendingApprovals.length} pending</span>
+            </div>
+            {pendingApprovals.length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-500">Nothing is waiting for approval.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {pendingApprovals.map((approval: { id: number; document_type: string; document_id: number; submitted_by?: { name?: string }; submitted_at?: string }) => (
+                  <div key={approval.id} className="flex items-center justify-between gap-3 py-3">
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">{approval.document_type.replaceAll("_", " ")} #{approval.document_id}</p>
+                      <p className="text-xs text-slate-500">Submitted by {approval.submitted_by?.name ?? "User"} · {approval.submitted_at ? formatDate(approval.submitted_at) : ""}</p>
+                    </div>
+                    <Button size="sm" onClick={() => approveDocument.mutate(approval.id)}>Approve</Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+          <Card>
+            <div className="mb-4">
+              <h3 className="font-semibold text-slate-900">Accounting periods</h3>
+              <p className="text-sm text-slate-500">Close and lock periods to prevent backdated changes.</p>
+            </div>
+            {periods.length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-500">No accounting periods have been created.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {periods.map((period) => (
+                  <div key={period.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">{period.name}</p>
+                      <p className="text-xs text-slate-500">{formatDate(period.startDate)} – {formatDate(period.endDate)} · {period.status}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      {period.status === "open" ? <Button size="sm" variant="outline" onClick={() => closePeriod.mutate(period.id)}>Close</Button> : null}
+                      {period.status === "closed" ? <Button size="sm" variant="outline" onClick={() => reopenPeriod.mutate(period.id)}>Reopen</Button> : null}
+                      {period.status === "closed" ? <Button size="sm" onClick={() => lockPeriod.mutate(period.id)}>Lock</Button> : null}
+                      {period.status === "locked" ? <Button size="sm" variant="outline" onClick={() => unlockPeriod.mutate(period.id)}>Unlock</Button> : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {activeTab === "notes" && <AccountingNotes />}
+
       {activeTab === "accounts" && (
         <Card>
           <div className="flex items-center justify-between mb-4">
@@ -927,7 +1014,7 @@ export default function Accounting() {
             </Button>
           </div>
           <div className="grid gap-4">
-            {(journalEntries as JournalEntry[]).map((entry) => {
+            {journalEntries.map((entry) => {
               const totalDebit = entry.lines.reduce(
                 (sum, line) => sum + Number(line.debit),
                 0,
@@ -1022,6 +1109,9 @@ export default function Accounting() {
               );
             })}
           </div>
+          <div className="mt-4 border-t border-slate-100 pt-3">
+            <Pagination page={journalPage} pageSize={PAGE_SIZE} total={journalPageData.data?.total ?? 0} onChange={setJournalPage} />
+          </div>
         </Card>
       )}
 
@@ -1046,12 +1136,12 @@ export default function Accounting() {
               </Button>
             </div>
             <div className="space-y-3">
-              {(customerReceipts as CustomerReceipt[]).length === 0 ? (
+              {customerReceipts.length === 0 ? (
                 <p className="text-sm text-slate-400">
                   No customer receipts recorded.
                 </p>
               ) : (
-                (customerReceipts as CustomerReceipt[]).map((receipt) => (
+                customerReceipts.map((receipt) => (
                   <div
                     key={receipt.id}
                     className="rounded-xl border border-slate-100 p-4"
@@ -1092,6 +1182,9 @@ export default function Accounting() {
                 ))
               )}
             </div>
+            <div className="mt-4 border-t border-slate-100 pt-3">
+              <Pagination page={receiptPage} pageSize={PAGE_SIZE} total={receiptPageData.data?.total ?? 0} onChange={setReceiptPage} />
+            </div>
           </Card>
 
           <Card>
@@ -1113,12 +1206,12 @@ export default function Accounting() {
               </Button>
             </div>
             <div className="space-y-3">
-              {(supplierPayments as SupplierPayment[]).length === 0 ? (
+              {supplierPayments.length === 0 ? (
                 <p className="text-sm text-slate-400">
                   No supplier payments recorded.
                 </p>
               ) : (
-                (supplierPayments as SupplierPayment[]).map((payment) => (
+                supplierPayments.map((payment) => (
                   <div
                     key={payment.id}
                     className="rounded-xl border border-slate-100 p-4"
@@ -1156,6 +1249,9 @@ export default function Accounting() {
                   </div>
                 ))
               )}
+            </div>
+            <div className="mt-4 border-t border-slate-100 pt-3">
+              <Pagination page={paymentPage} pageSize={PAGE_SIZE} total={paymentPageData.data?.total ?? 0} onChange={setPaymentPage} />
             </div>
           </Card>
         </div>

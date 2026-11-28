@@ -17,7 +17,7 @@ import { Pagination } from "../../components/ui/Table";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { formatCurrency, formatDate, downloadCSV } from "../../utils/helpers";
 import {
-  useExpenses,
+  usePagedApiList,
   useLocations,
   useCreateExpense,
   useUpdateExpense,
@@ -65,12 +65,15 @@ export default function Expenses() {
 
   const debouncedSearch = useDebounce(search, 400);
 
-  const apiParams: Record<string, any> = {
+  const apiParams: Record<string, unknown> = {
     ...(debouncedSearch && { search: debouncedSearch }),
     ...(catFilter !== "all" && { category: catFilter }),
+    page,
+    per_page: PAGE_SIZE,
   };
 
-  const { data: expenses = [], isLoading } = useExpenses(apiParams);
+  const { data: expensePage, isLoading } = usePagedApiList<Expense>("/expenses", "expenses-page", apiParams, true);
+  const expenses = expensePage?.items ?? [];
 
   if (isLoading)
     return (
@@ -79,8 +82,8 @@ export default function Expenses() {
       </div>
     );
 
-  const filtered = expenses as Expense[];
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const filtered = expenses;
+  const paginated = filtered;
 
   function handleExport() {
     downloadCSV(
@@ -89,7 +92,7 @@ export default function Expenses() {
         Date: e.date,
         Category: e.category,
         Description: e.description,
-        Location: (e as any).location?.name ?? e.locationId,
+        Location: e.location?.name ?? e.locationId,
         Amount: e.amount,
       })),
     );
@@ -141,7 +144,7 @@ export default function Expenses() {
     setDeleteTarget(null);
   };
 
-  const totalAmount = filtered.reduce((a, e) => a + e.amount, 0);
+  const totalAmount = expensePage?.summary.totalAmount ?? 0;
 
   return (
     <div className="flex flex-col gap-5 animate-fade-in">
@@ -190,9 +193,7 @@ export default function Expenses() {
           >
             <p className="text-sm font-bold text-slate-900">
               {formatCurrency(
-                expenses
-                  .filter((e: any) => e.category === cat)
-                  .reduce((a: any, e: any) => a + e.amount, 0),
+                expensePage?.summary[`categoryTotal_${cat}`] ?? 0,
               )}
             </p>
             <p className="text-xs text-slate-500 capitalize">{cat}</p>
@@ -304,7 +305,7 @@ export default function Expenses() {
           <Pagination
             page={page}
             pageSize={PAGE_SIZE}
-            total={filtered.length}
+            total={expensePage?.total ?? 0}
             onChange={setPage}
           />
         </div>
@@ -359,7 +360,7 @@ export default function Expenses() {
             label="Location"
             value={form.locationId}
             onChange={(v) => setForm({ ...form, locationId: v })}
-            options={(locations as any[]).map((l) => ({
+            options={(locations ).map((l) => ({
               value: l.id,
               label: l.name,
             }))}

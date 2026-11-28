@@ -41,7 +41,7 @@ export default function ForgotPassword() {
                 <Pill size={24} className="text-white" />
               </div>
               <div>
-                <h1 className="text-lg font-bold text-slate-900">PharmaPlus</h1>
+                <h1 className="text-lg font-bold text-slate-900">Inventory &amp; Operations</h1>
                 <p className="text-xs text-slate-500">Inventory Management</p>
               </div>
             </div>

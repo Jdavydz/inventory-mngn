@@ -1,31 +1,29 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import Layout from "./components/layout/Layout";
 import { ToastProvider } from "./components/ui/Toast";
 
-// Auth pages
-import Login from "./pages/auth/Login";
-import Register from "./pages/auth/Register";
-import ForgotPassword from "./pages/auth/ForgotPassword";
-import VerifyEmail from "./pages/auth/VerifyEmail";
-import ResetPassword from "./pages/auth/ResetPassword";
-import AcceptInvitation from "./pages/auth/AcceptInvitation";
-
-// Feature pages
-import Dashboard from "./pages/dashboard/Dashboard";
-import Inventory from "./pages/inventory/Inventory";
-import Sales from "./pages/sales/Sales";
-import NewSale from "./pages/sales/NewSale";
-import Purchases from "./pages/purchases/Purchases";
-import Transfers from "./pages/transfers/Transfers";
-import Customers from "./pages/customers/Customers";
-import Suppliers from "./pages/suppliers/Suppliers";
-import Accounting from "./pages/accounting/Accounting";
-import CashManagement from "./pages/cash/CashManagement";
-import Expenses from "./pages/expenses/Expenses";
-import Reports from "./pages/reports/Reports";
-import Users from "./pages/users/Users";
-import Settings from "./pages/settings/Settings";
+const Login = lazy(() => import("./pages/auth/Login"));
+const Register = lazy(() => import("./pages/auth/Register"));
+const ForgotPassword = lazy(() => import("./pages/auth/ForgotPassword"));
+const VerifyEmail = lazy(() => import("./pages/auth/VerifyEmail"));
+const ResetPassword = lazy(() => import("./pages/auth/ResetPassword"));
+const AcceptInvitation = lazy(() => import("./pages/auth/AcceptInvitation"));
+const Dashboard = lazy(() => import("./pages/dashboard/Dashboard"));
+const Inventory = lazy(() => import("./pages/inventory/Inventory"));
+const Sales = lazy(() => import("./pages/sales/Sales"));
+const NewSale = lazy(() => import("./pages/sales/NewSale"));
+const Purchases = lazy(() => import("./pages/purchases/Purchases"));
+const Transfers = lazy(() => import("./pages/transfers/Transfers"));
+const Customers = lazy(() => import("./pages/customers/Customers"));
+const Suppliers = lazy(() => import("./pages/suppliers/Suppliers"));
+const Accounting = lazy(() => import("./pages/accounting/Accounting"));
+const CashManagement = lazy(() => import("./pages/cash/CashManagement"));
+const Expenses = lazy(() => import("./pages/expenses/Expenses"));
+const Reports = lazy(() => import("./pages/reports/Reports"));
+const Users = lazy(() => import("./pages/users/Users"));
+const Settings = lazy(() => import("./pages/settings/Settings"));
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -37,6 +35,17 @@ export default function App() {
   return (
     <ToastProvider>
       <BrowserRouter>
+        <Suspense
+          fallback={
+            <div
+              className="flex min-h-screen items-center justify-center text-sm text-slate-500"
+              role="status"
+              aria-live="polite"
+            >
+              Loading page…
+            </div>
+          }
+        >
         <Routes>
           {/* Public routes */}
           <Route path="/" element={<Navigate to="/login" replace />} />
@@ -75,6 +84,7 @@ export default function App() {
           {/* Catch-all */}
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </ToastProvider>
   );

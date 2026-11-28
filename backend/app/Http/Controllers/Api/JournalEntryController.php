@@ -40,7 +40,7 @@ class JournalEntryController extends Controller
             $query->where('source_type', $request->source_type);
         }
 
-        return JournalEntryResource::collection($query->get());
+        return $this->resourceCollection($request, $query, JournalEntryResource::class);
     }
 
     public function store(Request $request, AccountingService $accountingService): JsonResponse

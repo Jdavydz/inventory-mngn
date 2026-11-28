@@ -7,6 +7,7 @@ use App\Http\Resources\StockTransferResource;
 use App\Models\StockItem;
 use App\Models\StockTransfer;
 use App\Models\TransferItem;
+use App\Models\TransferItemBatch;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -17,6 +18,12 @@ class TransferController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $query = StockTransfer::with(['fromLocation', 'toLocation', 'requestedBy', 'approvedBy', 'items.product']);
+        if (! $request->user()->hasFullAccess()) {
+            $query->where(function ($q) use ($request) {
+                $q->where('from_location_id', $request->user()->location_id)
+                    ->orWhere('to_location_id', $request->user()->location_id);
+            });
+        }
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -30,7 +37,7 @@ class TransferController extends Controller
         if ($request->filled('location_id')) {
             $query->where(function ($q) use ($request) {
                 $q->where('from_location_id', $request->location_id)
-                  ->orWhere('to_location_id', $request->location_id);
+                    ->orWhere('to_location_id', $request->location_id);
             });
         }
 
@@ -42,7 +49,18 @@ class TransferController extends Controller
             $query->whereDate('requested_at', '<=', $request->to_date);
         }
 
-        return StockTransferResource::collection($query->latest('requested_at')->get());
+        $query->latest('requested_at');
+        if ($request->filled('per_page')) {
+            $summary = [];
+            foreach ((clone $query)->selectRaw('status, COUNT(*) as row_count')->groupBy('status')->pluck('row_count', 'status') as $status => $count) {
+                $summary[$status.'Count'] = (int) $count;
+            }
+
+            return StockTransferResource::collection($query->paginate(min(100, max(1, $request->integer('per_page')))))
+                ->additional(['meta' => ['summary' => $summary]]);
+        }
+
+        return StockTransferResource::collection($query->get());
     }
 
     public function store(Request $request): JsonResponse
@@ -94,6 +112,17 @@ class TransferController extends Controller
             'status' => 'required|in:approved,dispatched,received,cancelled',
         ]);
 
+        $validTransitions = [
+            'pending' => ['approved', 'cancelled'],
+            'approved' => ['dispatched', 'cancelled'],
+            'dispatched' => ['received'],
+            'received' => [],
+            'cancelled' => [],
+        ];
+        if (! in_array($data['status'], $validTransitions[$transfer->status] ?? [], true)) {
+            return response()->json(['message' => 'This transfer cannot move from its current status.'], 422);
+        }
+
         return DB::transaction(function () use ($data, $transfer, $request) {
             $update = ['status' => $data['status']];
 
@@ -106,29 +135,57 @@ class TransferController extends Controller
 
             if ($data['status'] === 'dispatched') {
                 foreach ($transfer->items as $item) {
-                    $item->update(['dispatched_quantity' => $item->approved_quantity ?? $item->requested_quantity]);
-                    // Deduct from source
-                    $fromStock = StockItem::where('product_id', $item->product_id)
+                    $quantityToDispatch = (int) ($item->approved_quantity ?? $item->requested_quantity);
+                    $stockLots = StockItem::where('product_id', $item->product_id)
                         ->where('location_id', $transfer->from_location_id)
-                        ->first();
-                    if ($fromStock) {
-                        $fromStock->decrement('quantity', $item->dispatched_quantity);
+                        ->where('quantity', '>', 0)
+                        ->orderByRaw('CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END')
+                        ->orderBy('expiry_date')
+                        ->lockForUpdate()
+                        ->get();
+                    $available = $stockLots->sum(fn (StockItem $stock) => max(0, (int) $stock->quantity - (int) $stock->reserved_quantity));
+                    if ($available < $quantityToDispatch) {
+                        abort(422, 'Insufficient available stock to dispatch this transfer.');
                     }
+
+                    $remaining = $quantityToDispatch;
+                    foreach ($stockLots as $stock) {
+                        $lotAvailable = max(0, (int) $stock->quantity - (int) $stock->reserved_quantity);
+                        $allocated = min($remaining, $lotAvailable);
+                        if ($allocated <= 0) {
+                            continue;
+                        }
+                        $stock->decrement('quantity', $allocated);
+                        TransferItemBatch::create([
+                            'transfer_item_id' => $item->id,
+                            'source_stock_item_id' => $stock->id,
+                            'quantity' => $allocated,
+                        ]);
+                        $remaining -= $allocated;
+                        if ($remaining === 0) {
+                            break;
+                        }
+                    }
+                    $item->update(['dispatched_quantity' => $quantityToDispatch]);
                 }
             }
 
             if ($data['status'] === 'received') {
                 foreach ($transfer->items as $item) {
-                    $receivedQty = $item->dispatched_quantity ?? $item->requested_quantity;
+                    $receivedQty = (int) ($item->dispatched_quantity ?? $item->requested_quantity);
                     $item->update(['received_quantity' => $receivedQty]);
-                    // Add to destination
-                    $toStock = StockItem::firstOrNew([
-                        'product_id' => $item->product_id,
-                        'location_id' => $transfer->to_location_id,
-                        'batch_number' => null,
-                    ]);
-                    $toStock->quantity += $receivedQty;
-                    $toStock->save();
+                    foreach ($item->batches()->with('sourceStockItem')->get() as $batch) {
+                        $sourceLot = $batch->sourceStockItem;
+                        $toStock = StockItem::firstOrNew([
+                            'product_id' => $item->product_id,
+                            'location_id' => $transfer->to_location_id,
+                            'batch_number' => $sourceLot->batch_number,
+                            'expiry_date' => $sourceLot->expiry_date,
+                        ]);
+                        $toStock->expiry_date = $sourceLot->expiry_date;
+                        $toStock->quantity = (int) $toStock->quantity + (int) $batch->quantity;
+                        $toStock->save();
+                    }
                 }
             }
 
@@ -147,21 +204,26 @@ class TransferController extends Controller
                 foreach ($transfer->items as $item) {
                     // If received, remove from destination
                     if ($transfer->status === 'received' && $item->received_quantity) {
-                        $toStock = StockItem::where('product_id', $item->product_id)
-                            ->where('location_id', $transfer->to_location_id)
-                            ->first();
-                        if ($toStock) {
-                            $toStock->decrement('quantity', $item->received_quantity);
+                        foreach ($item->batches()->with('sourceStockItem')->get() as $batch) {
+                            $sourceLot = $batch->sourceStockItem;
+                            $toStock = StockItem::where('product_id', $item->product_id)
+                                ->where('location_id', $transfer->to_location_id)
+                                ->where('batch_number', $sourceLot->batch_number)
+                                ->where('expiry_date', $sourceLot->expiry_date)
+                                ->first();
+                            if ($toStock) {
+                                $toStock->decrement('quantity', $batch->quantity);
+                            }
                         }
                     }
 
                     // If dispatched, restore to source
                     if (($transfer->status === 'dispatched' || $transfer->status === 'received') && $item->dispatched_quantity) {
-                        $fromStock = StockItem::where('product_id', $item->product_id)
-                            ->where('location_id', $transfer->from_location_id)
-                            ->first();
-                        if ($fromStock) {
-                            $fromStock->increment('quantity', $item->dispatched_quantity);
+                        foreach ($item->batches as $batch) {
+                            $fromStock = StockItem::find($batch->source_stock_item_id);
+                            if ($fromStock) {
+                                $fromStock->increment('quantity', $batch->quantity);
+                            }
                         }
                     }
                 }

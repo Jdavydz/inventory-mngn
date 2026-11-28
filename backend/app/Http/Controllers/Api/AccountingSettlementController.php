@@ -32,7 +32,7 @@ class AccountingSettlementController extends Controller
             $query->whereDate('receipt_date', '<=', $request->to_date);
         }
 
-        return CustomerReceiptResource::collection($query->get());
+        return $this->resourceCollection($request, $query, CustomerReceiptResource::class);
     }
 
     public function storeCustomerReceipt(Request $request, AccountingService $accountingService): JsonResponse
@@ -95,7 +95,7 @@ class AccountingSettlementController extends Controller
             $query->whereDate('payment_date', '<=', $request->to_date);
         }
 
-        return SupplierPaymentResource::collection($query->get());
+        return $this->resourceCollection($request, $query, SupplierPaymentResource::class);
     }
 
     public function storeSupplierPayment(Request $request, AccountingService $accountingService): JsonResponse

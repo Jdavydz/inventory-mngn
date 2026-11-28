@@ -1,29 +1,29 @@
 @import "tailwindcss";
 
 @theme {
-  /* Crimson red — matches the logo */
-  --color-primary-50: #fff1f2;
-  --color-primary-100: #ffe1e4;
-  --color-primary-200: #ffc9cf;
-  --color-primary-300: #ff9eab;
-  --color-primary-400: #ff6478;
-  --color-primary-500: #e5334c;
-  --color-primary-600: #8b1a28;
-  --color-primary-700: #771523;
-  --color-primary-800: #63121e;
-  --color-primary-900: #52111b;
+  /* Teal accent for a calm, clear healthcare workspace */
+  --color-primary-50: #effcf9;
+  --color-primary-100: #d5f5ee;
+  --color-primary-200: #aeeadd;
+  --color-primary-300: #78d8c7;
+  --color-primary-400: #3cbda9;
+  --color-primary-500: #169b8d;
+  --color-primary-600: #0c7b72;
+  --color-primary-700: #10635e;
+  --color-primary-800: #124f4c;
+  --color-primary-900: #123f3e;
 
-  /* Override Tailwind's indigo to use the same crimson palette */
-  --color-indigo-50: #fff1f2;
-  --color-indigo-100: #ffe1e4;
-  --color-indigo-200: #ffc9cf;
-  --color-indigo-300: #ff9eab;
-  --color-indigo-400: #ff6478;
-  --color-indigo-500: #e5334c;
-  --color-indigo-600: #8b1a28;
-  --color-indigo-700: #771523;
-  --color-indigo-800: #63121e;
-  --color-indigo-900: #52111b;
+  /* Keep existing accent utility classes on the shared teal scale */
+  --color-indigo-50: #effcf9;
+  --color-indigo-100: #d5f5ee;
+  --color-indigo-200: #aeeadd;
+  --color-indigo-300: #78d8c7;
+  --color-indigo-400: #3cbda9;
+  --color-indigo-500: #169b8d;
+  --color-indigo-600: #0c7b72;
+  --color-indigo-700: #10635e;
+  --color-indigo-800: #124f4c;
+  --color-indigo-900: #123f3e;
 
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
 }
@@ -44,7 +44,17 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: #f8fafc;
+  background: #f5f8f7;
+}
+
+::selection {
+  color: #123f3e;
+  background: #aeeadd;
+}
+
+:focus-visible {
+  outline: 2px solid #169b8d;
+  outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {

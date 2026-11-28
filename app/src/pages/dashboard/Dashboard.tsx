@@ -37,16 +37,15 @@ import { Button } from "../../components/ui/Button";
 import { Badge, StatusBadge } from "../../components/ui/Badge";
 import { formatCurrency, formatDate } from "../../utils/helpers";
 import { useDashboardStats, useSales, useStock } from "../../hooks/useApi";
-import {
-  DateRangePicker,
-  filterByDateRange,
-  getDefaultRange,
-} from "../../components/ui/DateRangePicker";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { filterByDateRange, getDefaultRange } from "../../utils/dateRange";
 import type { DateRange } from "../../components/ui/DateRangePicker";
+import { useIndustry } from "../../hooks/useIndustry";
 
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const industry = useIndustry();
   const [dateRange, setDateRange] = useState<DateRange>(() =>
     getDefaultRange(),
   );
@@ -56,12 +55,12 @@ export default function Dashboard() {
 
   const now = new Date();
   const in90Days = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
-  const stockAlerts = (stockItems as any[])
+  const stockAlerts = (stockItems )
     .filter((s) => {
       const isLowStock =
         s.product && s.availableQuantity <= (s.product.reorderLevel ?? 0);
       const expiry = s.expiryDate ? new Date(s.expiryDate) : null;
-      const isExpiring = expiry && expiry > now && expiry <= in90Days;
+      const isExpiring = industry.tracksExpiry && expiry && expiry > now && expiry <= in90Days;
       return isLowStock || isExpiring;
     })
     .map((s) => ({
@@ -71,7 +70,7 @@ export default function Dashboard() {
       reorderLevel: s.product?.reorderLevel ?? 0,
       issue: (() => {
         const expiry = s.expiryDate ? new Date(s.expiryDate) : null;
-        const isExpiring = expiry && expiry > now && expiry <= in90Days;
+        const isExpiring = industry.tracksExpiry && expiry && expiry > now && expiry <= in90Days;
         return isExpiring ? "expiry" : "low";
       })(),
       expiry: s.expiryDate ?? null,
@@ -82,14 +81,14 @@ export default function Dashboard() {
 
   // Filter completed sales to the selected date range
   const completedSalesInRange = filterByDateRange(
-    (salesData ?? []).filter((s: any) => s.status === "completed"),
-    (s: any) => s.createdAt,
+    (salesData ?? []).filter((s) => s.status === "completed"),
+    (s) => s.createdAt,
     dateRange,
   );
 
   const stats = {
     totalRevenue: completedSalesInRange.reduce(
-      (a: number, s: any) => a + (s.total ?? 0),
+      (a: number, s) => a + (s.total ?? 0),
       0,
     ),
     totalSales: completedSalesInRange.length,
@@ -97,14 +96,14 @@ export default function Dashboard() {
     salesChange: 0,
     totalProducts: statsData?.totalProducts ?? 0,
     lowStockCount: statsData?.lowStock ?? 0,
-    expiringProducts: statsData?.expiringSoon ?? 0,
+    expiringProducts: industry.tracksExpiry ? (statsData?.expiringSoon ?? 0) : 0,
     totalCustomers: statsData?.totalCustomers ?? 0,
     customersChange: statsData?.newCustomersThisMonth ?? 0,
     pendingTransfers: 0,
   };
 
   const REVENUE_CHART_DATA =
-    statsData?.revenueTrend?.map((t: any) => ({
+    statsData?.revenueTrend?.map((t) => ({
       month: t.month,
       revenue: t.revenue,
       expenses: 0,
@@ -113,8 +112,8 @@ export default function Dashboard() {
   // Bar chart: determine granularity from date span
   const BAR_CHART_DATA = (() => {
     const completed = filterByDateRange(
-      (salesData ?? []).filter((s: any) => s.status === "completed"),
-      (s: any) => s.createdAt,
+      (salesData ?? []).filter((s) => s.status === "completed"),
+      (s) => s.createdAt,
       dateRange,
     );
     const from = dateRange.from ? new Date(dateRange.from + "T00:00:00") : now;
@@ -126,8 +125,8 @@ export default function Dashboard() {
       return Array.from({ length: 24 }, (_, h) => ({
         label: `${h}h`,
         sales: completed
-          .filter((s: any) => new Date(s.createdAt).getHours() === h)
-          .reduce((a: number, s: any) => a + (s.total ?? 0), 0),
+          .filter((s) => new Date(s.createdAt).getHours() === h)
+          .reduce((a: number, s) => a + (s.total ?? 0), 0),
       }));
     }
     if (spanDays <= 31) {
@@ -140,11 +139,11 @@ export default function Dashboard() {
         return {
           label: `${d.getDate()}/${d.getMonth() + 1}`,
           sales: completed
-            .filter((s: any) => {
+            .filter((s) => {
               const t = new Date(s.createdAt);
               return t >= d && t < next;
             })
-            .reduce((a: number, s: any) => a + (s.total ?? 0), 0),
+            .reduce((a: number, s) => a + (s.total ?? 0), 0),
         };
       });
     }
@@ -160,18 +159,18 @@ export default function Dashboard() {
         weeks.push({
           label: `Wk${w++}`,
           sales: completed
-            .filter((s: any) => {
+            .filter((s) => {
               const t = new Date(s.createdAt);
               return t >= cur && t < end;
             })
-            .reduce((a: number, s: any) => a + (s.total ?? 0), 0),
+            .reduce((a: number, s) => a + (s.total ?? 0), 0),
         });
         cur = new Date(next);
       }
       return weeks;
     }
     // Monthly — use trend data
-    return (statsData?.revenueTrend ?? []).map((t: any) => ({
+    return (statsData?.revenueTrend ?? []).map((t) => ({
       label: t.month,
       sales: t.revenue,
     }));
@@ -188,7 +187,7 @@ export default function Dashboard() {
   })();
 
   const CATEGORY_SALES_DATA =
-    statsData?.topProducts?.map((p: any, i: number) => ({
+    statsData?.topProducts?.map((p, i: number) => ({
       name: p.name,
       value: p.total_revenue,
       color: PIE_COLORS[i % PIE_COLORS.length],
@@ -316,7 +315,7 @@ export default function Dashboard() {
           iconBg="bg-emerald-50"
         />
         <StatCard
-          title="Products"
+          title={industry.itemLabel}
           value={stats.totalProducts.toLocaleString()}
           subtitle={`${stats.lowStockCount} low stock`}
           icon={<Package size={18} className="text-violet-600" />}
@@ -550,7 +549,7 @@ export default function Dashboard() {
                 </span>
               ))}
             </div>
-            {recentSales.map((sale: any) => (
+            {recentSales.map((sale) => (
               <div
                 key={sale.id}
                 className="grid grid-cols-4 px-5 py-3 border-b border-slate-50 hover:bg-slate-50 cursor-pointer transition-colors"

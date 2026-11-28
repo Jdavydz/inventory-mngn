@@ -13,12 +13,12 @@ export default function Layout() {
 
   // Apply theme whenever the user's appearance settings load or change
   useEffect(() => {
-    const appearanceTheme = (settingsData?.appearance as any)?.theme;
-    if (appearanceTheme) applyTheme(appearanceTheme);
+    const appearanceTheme = settingsData?.appearance?.theme;
+    if (typeof appearanceTheme === "string") applyTheme(appearanceTheme);
   }, [settingsData]);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50">
+    <div className="flex h-screen overflow-hidden bg-[#f4f8f6]">
       <Sidebar
         collapsed={collapsed}
         onToggle={() => setCollapsed(!collapsed)}
@@ -31,7 +31,7 @@ export default function Layout() {
           darkMode={darkMode}
           onToggleDark={() => setDarkMode(!darkMode)}
         />
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+        <main className="flex-1 overflow-y-auto bg-[#f4f8f6] p-4 lg:p-6">
           <Outlet />
         </main>
       </div>

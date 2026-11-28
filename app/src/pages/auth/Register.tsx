@@ -3,8 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Mail, Lock, User, ArrowLeft } from "lucide-react";
 import logo from "../../assets/logo.png";
 import { Button } from "../../components/ui/Button";
-import { Input } from "../../components/ui/Input";
+import { Input, Select } from "../../components/ui/Input";
 import api from "../../lib/api";
+import { GoogleSignInButton } from "../../components/auth/GoogleSignInButton";
+import { INDUSTRY_PROFILES } from "../../utils/industries";
 
 export default function Register() {
   const navigate = useNavigate();
@@ -14,6 +16,7 @@ export default function Register() {
     password: "",
     confirmPassword: "",
   });
+  const [industry, setIndustry] = useState("general_retail");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -44,6 +47,7 @@ export default function Register() {
         email: form.email,
         password: form.password,
         password_confirmation: form.confirmPassword,
+        industry,
       });
       // Registration always requires email verification; 201 or 409 both redirect
       navigate(
@@ -90,7 +94,7 @@ export default function Register() {
       <div className="flex flex-1 items-center justify-center px-4 pb-12">
         <div className="w-full max-w-md animate-fade-in">
           <div className="flex justify-center mb-8">
-            <img src={logo} alt="Jupiter POS" className="h-12" />
+            <img src={logo} alt="" className="h-12" />
           </div>
 
           <div className="bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-8">
@@ -103,6 +107,16 @@ export default function Register() {
               </p>
             </div>
 
+            <GoogleSignInButton mode="signup" industry={industry} />
+            <div className="relative mb-6">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-100" />
+              </div>
+              <div className="relative flex justify-center">
+                <span className="bg-white px-3 text-xs text-slate-400">Or create an account with email</span>
+              </div>
+            </div>
+
             {error && (
               <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-100 text-sm text-red-600">
                 {error}
@@ -110,6 +124,12 @@ export default function Register() {
             )}
 
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+              <Select
+                label="Business Industry"
+                value={industry}
+                onChange={(event) => setIndustry(event.target.value)}
+                options={INDUSTRY_PROFILES.map(({ id, name }) => ({ value: id, label: name }))}
+              />
               <Input
                 label="Full Name"
                 type="text"

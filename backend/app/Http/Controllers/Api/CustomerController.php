@@ -19,8 +19,8 @@ class CustomerController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
             });
         }
 
@@ -36,7 +36,18 @@ class CustomerController extends Controller
             $query->whereDate('created_at', '<=', $request->to_date);
         }
 
-        return CustomerResource::collection($query->orderBy('name')->get());
+        $query->orderBy('name');
+        if ($request->filled('per_page')) {
+            $summary = [
+                'wholesaleCount' => (clone $query)->where('type', 'wholesale')->count(),
+                'retailCount' => (clone $query)->where('type', 'retail')->count(),
+            ];
+
+            return CustomerResource::collection($query->paginate(min(100, max(1, $request->integer('per_page')))))
+                ->additional(['meta' => ['summary' => $summary]]);
+        }
+
+        return CustomerResource::collection($query->get());
     }
 
     public function store(Request $request): JsonResponse

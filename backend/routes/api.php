@@ -1,26 +1,27 @@
 <?php
 
-use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\AccountController;
+use App\Http\Controllers\Api\AccountingPeriodController;
 use App\Http\Controllers\Api\AccountingReportController;
 use App\Http\Controllers\Api\AccountingSettlementController;
-use App\Http\Controllers\Api\AccountingPeriodController;
 use App\Http\Controllers\Api\ApprovalController;
-use App\Http\Controllers\Api\CreditNoteController;
-use App\Http\Controllers\Api\DebitNoteController;
-use App\Http\Controllers\Api\AccountController;
+use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashController;
+use App\Http\Controllers\Api\CreditNoteController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\DebitNoteController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\JournalEntryController;
 use App\Http\Controllers\Api\LocationController;
+use App\Http\Controllers\Api\PosReturnController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\SaleController;
+use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\SupplierController;
-use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\TransferController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\Route;
 // Public auth routes
 Route::post('/auth/register', [AuthController::class, 'register']);
 Route::post('/auth/login', [AuthController::class, 'login']);
+Route::post('/auth/google', [AuthController::class, 'google'])->middleware('throttle:10,1');
 Route::post('/auth/verify-email', [AuthController::class, 'verifyEmail']);
 Route::post('/auth/resend-verification', [AuthController::class, 'resendVerification']);
 Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);
@@ -38,7 +40,7 @@ Route::get('/invitations/{token}', [InvitationController::class, 'show']);
 Route::post('/invitations/{token}/accept', [InvitationController::class, 'accept']);
 
 // Protected routes
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'module.permission'])->group(function () {
     // Auth
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
@@ -63,6 +65,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Stock
     Route::get('/stock', [StockController::class, 'index']);
+    Route::get('/stock-adjustments', [StockController::class, 'adjustments']);
     Route::put('/stock/{stockItem}', [StockController::class, 'update']);
 
     // Customers
@@ -74,6 +77,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Sales
     Route::get('/sales', [SaleController::class, 'index']);
     Route::post('/sales', [SaleController::class, 'store']);
+    Route::post('/sales/{sale}/returns', [PosReturnController::class, 'store']);
     Route::get('/sales/{sale}', [SaleController::class, 'show']);
     Route::patch('/sales/{sale}/status', [SaleController::class, 'updateStatus']);
     Route::delete('/sales/{sale}', [SaleController::class, 'destroy']);

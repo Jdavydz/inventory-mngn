@@ -31,11 +31,8 @@ import {
   useProducts,
   useStock,
 } from "../../hooks/useApi";
-import {
-  DateRangePicker,
-  filterByDateRange,
-  getDefaultRange,
-} from "../../components/ui/DateRangePicker";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { filterByDateRange, getDefaultRange } from "../../utils/dateRange";
 import type { DateRange } from "../../components/ui/DateRangePicker";
 
 function downloadCSV(filename: string, rows: string[][]): void {
@@ -52,6 +49,36 @@ function downloadCSV(filename: string, rows: string[][]): void {
 
 export default function Reports() {
   const [dateRange, setDateRange] = useState<DateRange>(getDefaultRange);
+  const [savedRanges, setSavedRanges] = useState<Array<{ name: string; from: string; to: string }>>(() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem("inventory-report-ranges") ?? "[]");
+      if (!Array.isArray(stored)) return [];
+      return stored.filter((range): range is { name: string; from: string; to: string } =>
+        typeof range?.name === "string" &&
+        typeof range?.from === "string" &&
+        typeof range?.to === "string",
+      );
+    } catch {
+      return [];
+    }
+  });
+
+  function saveCurrentRange() {
+    const name = window.prompt("Name this report range:")?.trim();
+    if (!name) return;
+    const next = [...savedRanges.filter((range) => range.name !== name), {
+      name,
+      from: dateRange.from,
+      to: dateRange.to,
+    }];
+    setSavedRanges(next);
+    localStorage.setItem("inventory-report-ranges", JSON.stringify(next));
+  }
+
+  function loadSavedRange(name: string) {
+    const range = savedRanges.find((saved) => saved.name === name);
+    if (range) setDateRange({ from: range.from, to: range.to });
+  }
 
   const { data: statsData } = useDashboardStats();
   const { data: salesData = [] } = useSales();
@@ -61,26 +88,26 @@ export default function Reports() {
   const { data: stockData = [] } = useStock();
 
   const filteredSales = filterByDateRange(
-    salesData as any[],
-    (s: any) => s.createdAt,
+    salesData ,
+    (s) => s.createdAt,
     dateRange,
   );
   const filteredExpenses = filterByDateRange(
-    expensesData as any[],
-    (e: any) => e.createdAt,
+    expensesData ,
+    (e) => e.createdAt,
     dateRange,
   );
   const filteredPurchases = filterByDateRange(
-    purchasesData as any[],
-    (p: any) => p.createdAt,
+    purchasesData ,
+    (p) => p.createdAt,
     dateRange,
   );
 
-  const totalRevenue = (filteredSales as any[])
-    .filter((s: any) => s.status === "completed")
-    .reduce((a: number, s: any) => a + (s.total ?? 0), 0);
-  const totalExpenses = (filteredExpenses as any[]).reduce(
-    (a: number, e: any) => a + (e.amount ?? 0),
+  const totalRevenue = (filteredSales )
+    .filter((s) => s.status === "completed")
+    .reduce((a: number, s) => a + (s.total ?? 0), 0);
+  const totalExpenses = (filteredExpenses ).reduce(
+    (a: number, e) => a + (e.amount ?? 0),
     0,
   );
   const grossProfit = totalRevenue - totalExpenses;
@@ -119,7 +146,7 @@ export default function Reports() {
         "Status",
       ],
     ];
-    (filteredSales as any[]).forEach((s: any) => {
+    (filteredSales ).forEach((s) => {
       rows.push([
         s.invoiceNumber ?? "",
         formatDate(s.createdAt),
@@ -147,7 +174,7 @@ export default function Reports() {
         "Expiry Date",
       ],
     ];
-    (productsData as any[]).forEach((p: any) => {
+    (productsData ).forEach((p) => {
       rows.push([
         p.name ?? "",
         p.sku ?? "",
@@ -171,7 +198,7 @@ export default function Reports() {
         "Expiry",
       ],
     );
-    (stockData as any[]).forEach((s: any) => {
+    (stockData ).forEach((s) => {
       rows.push([
         s.product?.name ?? "",
         s.location?.name ?? "",
@@ -192,17 +219,17 @@ export default function Reports() {
     const rows: string[][] = [
       ["Date", "Title", "Category", "Amount", "Description"],
     ];
-    (filteredExpenses as any[]).forEach((e: any) => {
+    (filteredExpenses ).forEach((e) => {
       rows.push([
         formatDate(e.createdAt),
-        e.title ?? e.name ?? "",
+        e.title ?? e.name ?? e.description,
         e.category ?? "",
         String(e.amount ?? 0),
         e.description ?? e.notes ?? "",
       ]);
     });
-    const total = (filteredExpenses as any[]).reduce(
-      (a: number, e: any) => a + (e.amount ?? 0),
+    const total = (filteredExpenses ).reduce(
+      (a: number, e) => a + (e.amount ?? 0),
       0,
     );
     rows.push(["", "", "TOTAL", String(total), ""]);
@@ -216,7 +243,7 @@ export default function Reports() {
     const rows: string[][] = [
       ["PO #", "Date", "Supplier", "Location", "Items", "Total", "Status"],
     ];
-    (filteredPurchases as any[]).forEach((p: any) => {
+    (filteredPurchases ).forEach((p) => {
       rows.push([
         p.poNumber ?? String(p.id ?? ""),
         formatDate(p.createdAt),
@@ -237,28 +264,28 @@ export default function Reports() {
     {
       icon: TrendingUp,
       label: "Sales Report",
-      desc: `${(filteredSales as any[]).length} transactions in range`,
+      desc: `${(filteredSales ).length} transactions in range`,
       color: "indigo",
       onExport: exportSalesCSV,
     },
     {
       icon: BarChart3,
       label: "Inventory Report",
-      desc: `${(productsData as any[]).length} products tracked`,
+      desc: `${(productsData ).length} products tracked`,
       color: "emerald",
       onExport: exportInventoryCSV,
     },
     {
       icon: PieChartIcon,
       label: "Expense Report",
-      desc: `${(filteredExpenses as any[]).length} expenses in range`,
+      desc: `${(filteredExpenses ).length} expenses in range`,
       color: "violet",
       onExport: exportExpensesCSV,
     },
     {
       icon: FileText,
       label: "Purchase Report",
-      desc: `${(filteredPurchases as any[]).length} orders in range`,
+      desc: `${(filteredPurchases ).length} orders in range`,
       color: "amber",
       onExport: exportPurchasesCSV,
     },
@@ -277,6 +304,16 @@ export default function Reports() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangePicker value={dateRange} onChange={setDateRange} />
+          <select
+            aria-label="Saved report ranges"
+            defaultValue=""
+            onChange={(event) => loadSavedRange(event.target.value)}
+            className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700"
+          >
+            <option value="">Saved ranges</option>
+            {savedRanges.map((range) => <option key={range.name} value={range.name}>{range.name}</option>)}
+          </select>
+          <Button variant="outline" size="sm" onClick={saveCurrentRange}>Save range</Button>
           <Button
             icon={<Printer size={16} />}
             variant="outline"

@@ -1,3 +1,4 @@
+import { getApiErrorDetails } from "../../utils/apiErrors";
 import { useState, useEffect, startTransition } from "react";
 import {
   Save,
@@ -28,7 +29,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Modal } from "../../components/ui/Modal";
 import { Input, Select } from "../../components/ui/Input";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { useToast } from "../../components/ui/Toast";
+import { useToast } from "../../hooks/useToast";
 import { getInitials, applyTheme } from "../../utils/helpers";
 import {
   useLocations,
@@ -42,6 +43,8 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useAuthStore } from "../../store/authStore";
 import type { Location, LocationType } from "../../types";
+import { INDUSTRY_PROFILES } from "../../utils/industries";
+import { useIndustry } from "../../hooks/useIndustry";
 
 const TABS = [
   "Profile",
@@ -102,6 +105,7 @@ const EMPTY_LOC = {
 };
 
 export default function Settings() {
+  const industry = useIndustry();
   const { user: currentUser } = useAuth();
   const authToken = useAuthStore((s) => s.token);
   const setAuthInStore = useAuthStore((s) => s.setAuth);
@@ -122,12 +126,13 @@ export default function Settings() {
   const [profile, setProfile] = useState({
     name: currentUser?.name ?? "",
     email: currentUser?.email ?? "",
-    phone: (currentUser as any)?.phone ?? "",
+    phone: currentUser?.phone ?? "",
     role: currentUser?.role ?? "",
   });
 
   // General
   const [general, setGeneral] = useState({
+    industry: "general_retail",
     name: "",
     address: "",
     phone: "",
@@ -190,26 +195,31 @@ export default function Settings() {
     if (!settingsData) return;
     startTransition(() => {
       if (settingsData.general) {
-        setGeneral((prev) => ({ ...prev, ...(settingsData.general as any) }));
+        setGeneral((prev) => ({ ...prev, ...settingsData.general }));
       }
       if (settingsData.notifications) {
         setNotifications((prev) => ({
           ...prev,
-          ...(settingsData.notifications as any),
+          ...settingsData.notifications,
         }));
       }
       if (settingsData.appearance) {
-        const a = settingsData.appearance as any;
-        if (a.theme) {
+        const a = settingsData.appearance;
+        if (typeof a.theme === "string") {
           setTheme(a.theme);
           applyTheme(a.theme);
         }
-        if (a.density) setDensity(a.density);
+        if (
+          typeof a.density === "string" &&
+          DENSITIES.includes(a.density as (typeof DENSITIES)[number])
+        ) {
+          setDensity(a.density as (typeof DENSITIES)[number]);
+        }
       }
       if (settingsData.security) {
         setSecurityPrefs((prev) => ({
           ...prev,
-          ...(settingsData.security as any),
+          ...settingsData.security,
         }));
       }
     });
@@ -246,9 +256,9 @@ export default function Settings() {
         });
       }
       showToast();
-    } catch (err: any) {
+    } catch (err) {
       const msg =
-        err?.response?.data?.message ?? "Failed to save. Please try again.";
+        getApiErrorDetails(err).message ?? "Failed to save. Please try again.";
       toastNotify.error(msg);
     } finally {
       setSaving(false);
@@ -324,13 +334,14 @@ export default function Settings() {
       setPwdErrors({ current: "", newPwd: "", confirm: "" });
       setPwdSuccess(true);
       setTimeout(() => setPwdSuccess(false), 3000);
-    } catch (err: any) {
-      const apiErrors = err?.response?.data?.errors;
+    } catch (err) {
+      const errorDetails = getApiErrorDetails(err);
+      const apiErrors = errorDetails.errors;
       if (apiErrors?.current_password) {
         setPwdErrors((e) => ({ ...e, current: apiErrors.current_password[0] }));
       } else {
         const msg =
-          err?.response?.data?.message ?? "Failed to update password.";
+          getApiErrorDetails(err).message ?? "Failed to update password.";
         toastNotify.error(msg);
       }
     } finally {
@@ -363,7 +374,7 @@ export default function Settings() {
       <div>
         <h2 className="text-xl font-bold text-slate-900">Settings</h2>
         <p className="text-sm text-slate-500">
-          Configure your pharmacy system preferences
+          Configure your {industry.name.toLowerCase()} workspace preferences
         </p>
       </div>
 
@@ -467,14 +478,27 @@ export default function Settings() {
                   Business Information
                 </p>
                 <p className="text-xs text-slate-500">
-                  Your pharmacy's public details
+                  Your business profile and public details
                 </p>
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="col-span-full">
+                <Select
+                  label="Industry"
+                  value={general.industry}
+                  onChange={(event) =>
+                    setGeneral({ ...general, industry: event.target.value })
+                  }
+                  options={INDUSTRY_PROFILES.map(({ id, name }) => ({ value: id, label: name }))}
+                />
+                <p className="mt-1.5 text-xs text-slate-500">
+                  This updates your product categories, inventory fields and workspace labels.
+                </p>
+              </div>
+              <div className="col-span-full">
                 <Input
-                  label="Pharmacy Name"
+                  label="Business Name"
                   value={general.name}
                   onChange={(e) =>
                     setGeneral({ ...general, name: e.target.value })

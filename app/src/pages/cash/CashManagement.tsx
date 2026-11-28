@@ -18,14 +18,12 @@ import {
   formatDateTime,
   downloadCSV,
 } from "../../utils/helpers";
-import {
-  DateRangePicker,
-  getDefaultRange,
-} from "../../components/ui/DateRangePicker";
+import { DateRangePicker } from "../../components/ui/DateRangePicker";
+import { getDefaultRange } from "../../utils/dateRange";
 import type { DateRange } from "../../components/ui/DateRangePicker";
 import { useDebounce } from "../../hooks/useDebounce";
 import {
-  useCashTransactions,
+  usePagedApiList,
   useLocations,
   useCreateCashTransaction,
 } from "../../hooks/useApi";
@@ -44,6 +42,7 @@ const OUTFLOW_TYPES: CashTransactionType[] = [
   "logistics",
   "supplier_payment",
   "withdrawal",
+  "customer_refund",
 ];
 const ALL_TYPES: CashTransactionType[] = [...INFLOW_TYPES, ...OUTFLOW_TYPES];
 
@@ -58,6 +57,7 @@ const TYPE_LABELS: Record<CashTransactionType, string> = {
   miscellaneous: "Miscellaneous",
   customer_receipt: "Customer Receipt",
   supplier_payment: "Supplier Payment",
+  customer_refund: "Customer Refund",
 };
 
 const isInflow = (type: CashTransactionType) => INFLOW_TYPES.includes(type);
@@ -84,13 +84,17 @@ export default function CashManagement() {
 
   const debouncedSearch = useDebounce(search, 400);
 
-  const apiParams: Record<string, any> = {
+  const apiParams: Record<string, unknown> = {
     ...(debouncedSearch && { search: debouncedSearch }),
     from_date: dateRange.from,
     to_date: dateRange.to,
+    ...(typeFilter !== "all" && { direction: typeFilter }),
+    page,
+    per_page: PAGE_SIZE,
   };
 
-  const { data: transactions = [], isLoading } = useCashTransactions(apiParams);
+  const { data: transactionPage, isLoading } = usePagedApiList<CashTransaction>("/cash", "cash-page", apiParams, true);
+  const transactions = transactionPage?.items ?? [];
   const { data: locations = [] } = useLocations();
   const createMut = useCreateCashTransaction();
 
@@ -101,21 +105,11 @@ export default function CashManagement() {
       </div>
     );
 
-  const filtered = (transactions as CashTransaction[]).filter((t) => {
-    const mt =
-      typeFilter === "all" ||
-      (typeFilter === "inflow" && isInflow(t.type)) ||
-      (typeFilter === "outflow" && !isInflow(t.type));
-    return mt;
-  });
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const filtered = transactions;
+  const paginated = filtered;
 
-  const totalIn = (transactions as CashTransaction[])
-    .filter((t) => isInflow(t.type))
-    .reduce((a, t) => a + t.amount, 0);
-  const totalOut = (transactions as CashTransaction[])
-    .filter((t) => !isInflow(t.type))
-    .reduce((a, t) => a + t.amount, 0);
+  const totalIn = transactionPage?.summary.inflowTotal ?? 0;
+  const totalOut = transactionPage?.summary.outflowTotal ?? 0;
 
   const handleExport = () => {
     downloadCSV(
@@ -327,7 +321,7 @@ export default function CashManagement() {
           <Pagination
             page={page}
             pageSize={PAGE_SIZE}
-            total={filtered.length}
+            total={transactionPage?.total ?? 0}
             onChange={setPage}
           />
         </div>
@@ -374,7 +368,7 @@ export default function CashManagement() {
             onChange={(e) => setForm({ ...form, locationId: e.target.value })}
             options={[
               { value: "", label: "Select location..." },
-              ...(locations as any[]).map((l) => ({
+              ...(locations ).map((l) => ({
                 value: l.id,
                 label: l.name,
               })),

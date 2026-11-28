@@ -22,7 +22,10 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const requestPath = error.config?.url ?? "";
+    const isPublicAuthRequest = /^\/(?:auth\/(?:login|google|register|verify-email|resend-verification|forgot-password|reset-password)|invitations(?:\/|$))/.test(requestPath);
+
+    if (error.response?.status === 401 && !isPublicAuthRequest) {
       useAuthStore.getState().clearAuth();
       window.location.href = "/login";
     }

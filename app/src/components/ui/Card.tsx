@@ -21,7 +21,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "bg-white rounded-2xl border border-slate-100 shadow-sm",
+        "bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_12px_rgba(15,55,50,0.035)]",
         paddingClasses[padding],
         hover &&
           "transition-shadow duration-200 hover:shadow-md cursor-pointer",
